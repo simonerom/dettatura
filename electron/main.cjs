@@ -79,12 +79,11 @@ async function startGladia(apiKey, language) {
       try {
         const data = JSON.parse(raw.toString())
         console.log('[Gladia msg]', data.type, JSON.stringify(data).slice(0, 200))
-        const isPartial = data.type === 'partial_transcript'
-        if (data.type !== 'transcript' && !isPartial) return
-        const text    = (data?.data?.utterance?.text ?? '').trim()
-        const isFinal = !isPartial && (data?.data?.is_final ?? true)
+        if (data.type !== 'transcript') return
+        const text = (data?.data?.utterance?.text ?? '').trim()
+        console.log('[Gladia transcript]', JSON.stringify({ text, is_final: data?.data?.is_final }))
         if (text) {
-          mainWin?.webContents.send('deepgram:transcript', { text, isFinal })
+          mainWin?.webContents.send('deepgram:transcript', { text, isFinal: true })
         }
       } catch {}
     })

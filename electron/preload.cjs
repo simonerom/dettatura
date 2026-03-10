@@ -1,5 +1,11 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
+// Helper: replace any existing listener for a channel (prevents duplicates from StrictMode)
+function on(channel, cb) {
+  ipcRenderer.removeAllListeners(channel)
+  ipcRenderer.on(channel, cb)
+}
+
 contextBridge.exposeInMainWorld('electronAPI', {
   platform: process.platform,
 
@@ -12,13 +18,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   saveFile: (args)   => ipcRenderer.invoke('file:save', args),
   saveAs:   (args)   => ipcRenderer.invoke('file:saveAs', args),
 
-  // Deepgram
-  dgStart:  (lang)   => ipcRenderer.invoke('deepgram:start', { language: lang }),
-  dgStop:   ()       => ipcRenderer.invoke('deepgram:stop'),
-  dgSendAudio: (buf) => ipcRenderer.send('deepgram:audio', buf),
+  // Gladia / transcription
+  dgStart:     (lang) => ipcRenderer.invoke('deepgram:start', { language: lang }),
+  dgStop:      ()     => ipcRenderer.invoke('deepgram:stop'),
+  dgSendAudio: (buf)  => ipcRenderer.send('deepgram:audio', buf),
 
-  onDgReady:      (cb) => ipcRenderer.on('deepgram:ready',      ()        => cb()),
-  onDgTranscript: (cb) => ipcRenderer.on('deepgram:transcript', (_, data) => cb(data)),
-  onDgError:      (cb) => ipcRenderer.on('deepgram:error',      (_, msg)  => cb(msg)),
-  onDgClosed:     (cb) => ipcRenderer.on('deepgram:closed',     ()        => cb()),
+  onDgReady:      (cb) => on('deepgram:ready',      ()        => cb()),
+  onDgTranscript: (cb) => on('deepgram:transcript', (_, data) => cb(data)),
+  onDgError:      (cb) => on('deepgram:error',      (_, msg)  => cb(msg)),
+  onDgClosed:     (cb) => on('deepgram:closed',     ()        => cb()),
 })
