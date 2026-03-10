@@ -22,7 +22,7 @@ async function startDeepgram(apiKey, language) {
   const sdk = require('@deepgram/sdk')
   const client = new sdk.DeepgramClient(apiKey)
 
-  const conn = client.listen.v1.connect({
+  const conn = await client.listen.v1.connect({
     model:           'nova-3',
     language:        language || 'multi',
     smart_format:    true,
