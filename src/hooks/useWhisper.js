@@ -8,10 +8,29 @@ export default function useWhisper({ onTranscript }) {
   const [isRecording, setIsRecording] = useState(false)
   const [status, setStatus] = useState('Loading AI model…')
   const [downloadProgress, setDownloadProgress] = useState(null)
+  const [devices, setDevices] = useState([])
+  const [selectedDeviceId, setSelectedDeviceId] = useState(null)
 
   const mediaRecorderRef = useRef(null)
   const chunksRef = useRef([])
   const streamRef = useRef(null)
+
+  // Load available microphones (requires a quick getUserMedia to unlock device labels)
+  useEffect(() => {
+    async function loadDevices() {
+      try {
+        // Request permission first so labels are visible
+        const tmp = await navigator.mediaDevices.getUserMedia({ audio: true })
+        tmp.getTracks().forEach(t => t.stop())
+      } catch (_) {}
+      const all = await navigator.mediaDevices.enumerateDevices()
+      const mics = all.filter(d => d.kind === 'audioinput')
+      setDevices(mics)
+    }
+    loadDevices()
+    navigator.mediaDevices.addEventListener('devicechange', loadDevices)
+    return () => navigator.mediaDevices.removeEventListener('devicechange', loadDevices)
+  }, [])
 
   // Listen to main-process Whisper events
   useEffect(() => {
@@ -50,7 +69,10 @@ export default function useWhisper({ onTranscript }) {
       setStatus('Transcribing…')
     } else {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+        const audioConstraints = selectedDeviceId
+          ? { deviceId: { exact: selectedDeviceId } }
+          : true
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints })
         streamRef.current = stream
         chunksRef.current = []
 
@@ -94,7 +116,7 @@ export default function useWhisper({ onTranscript }) {
         setStatus(`Microphone error: ${err.message}`)
       }
     }
-  }, [isRecording, onTranscript])
+  }, [isRecording, onTranscript, selectedDeviceId])
 
   // Space bar shortcut
   useEffect(() => {
@@ -115,5 +137,8 @@ export default function useWhisper({ onTranscript }) {
     toggleRecording,
     status,
     downloadProgress,
+    devices,
+    selectedDeviceId,
+    setSelectedDeviceId,
   }
 }

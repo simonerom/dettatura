@@ -206,6 +206,62 @@
 }
 .waveform--active .waveform-bar { background: var(--accent); }
 
+/* ── Mic select ────────────────────────────────────────────────────────────── */
+.mic-select-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0 8px 0 6px;
+  height: 30px;
+  flex-shrink: 0;
+  max-width: 200px;
+}
+
+.mic-select-icon {
+  width: 13px;
+  height: 13px;
+  color: var(--fg-dim);
+  flex-shrink: 0;
+}
+
+.mic-select {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  color: var(--fg);
+  background: transparent;
+  border: none;
+  outline: none;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 14px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 150px;
+}
+
+.mic-select:disabled {
+  color: var(--fg-dim);
+  cursor: not-allowed;
+}
+
+.mic-select-chevron {
+  position: absolute;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  color: var(--fg-dim);
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
 /* ── Download progress bar ─────────────────────────────────────────────────── */
 .download-bar-wrap {
   position: absolute;

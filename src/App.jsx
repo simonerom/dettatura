@@ -10,8 +10,10 @@ export default function App() {
   const [content, setContent] = useState('')
   const editorRef = useRef(null)
 
-  const { status, modelStatus, isRecording, toggleRecording, modelName, downloadProgress } =
-    useWhisper({ onTranscript: insertText })
+  const {
+    status, modelStatus, isRecording, toggleRecording, modelName, downloadProgress,
+    devices, selectedDeviceId, setSelectedDeviceId,
+  } = useWhisper({ onTranscript: insertText })
 
   const { openFile, saveFile, saveAs } =
     useFileOps({ content, setContent })
@@ -63,6 +65,9 @@ export default function App() {
         onToggleRecording={toggleRecording}
         wordCount={wordCount}
         downloadProgress={downloadProgress}
+        devices={devices}
+        selectedDeviceId={selectedDeviceId}
+        onSelectDevice={setSelectedDeviceId}
       />
     </div>
   )
