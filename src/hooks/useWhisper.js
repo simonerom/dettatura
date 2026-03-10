@@ -1,72 +1,49 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 
-const MODEL = 'Xenova/whisper-base'
 const SAMPLE_RATE = 16000
+const api = window.electronAPI
 
 export default function useWhisper({ onTranscript }) {
-  const [modelStatus, setModelStatus] = useState('idle') // idle | loading | ready | error
+  const [modelStatus, setModelStatus] = useState('loading')
   const [isRecording, setIsRecording] = useState(false)
   const [status, setStatus] = useState('Loading AI model…')
-  const [downloadProgress, setDownloadProgress] = useState(null) // null | { percent, file, mb, total }
+  const [downloadProgress, setDownloadProgress] = useState(null)
 
-  const workerRef = useRef(null)
   const mediaRecorderRef = useRef(null)
   const chunksRef = useRef([])
   const streamRef = useRef(null)
 
+  // Listen to main-process Whisper events
   useEffect(() => {
-    const worker = new Worker(
-      new URL('../workers/whisper.worker.js', import.meta.url),
-      { type: 'module' }
-    )
-    workerRef.current = worker
+    api.onWhisperReady(() => {
+      setModelStatus('ready')
+      setDownloadProgress(null)
+      setStatus('Ready — click the mic or press Space to dictate')
+    })
 
-    worker.onmessage = (e) => {
-      const { type, text, message, file, percent, mb, total } = e.data
-      switch (type) {
-        case 'loading':
-          setModelStatus('loading')
-          setStatus('Downloading model (first run only)…')
-          break
-        case 'progress':
-          setDownloadProgress({ percent, file: file?.split('/').pop(), mb, total })
-          if (percent < 100) {
-            setStatus(
-              mb && total !== '?'
-                ? `Downloading model… ${percent}% (${mb} / ${total} MB)`
-                : `Downloading model…`
-            )
-          } else {
-            setStatus('Loading model into memory…')
-          }
-          break
-        case 'ready':
-          setModelStatus('ready')
-          setDownloadProgress(null)
-          setStatus('Ready — click the mic or press Space to dictate')
-          break
-        case 'transcribing':
-          setStatus('Transcribing…')
-          break
-        case 'result':
-          if (text) onTranscript(text)
-          setStatus('Done — click the mic to dictate again')
-          break
-        case 'error':
-          console.error('[Whisper worker error]', message)
-          setModelStatus('error')
-          setDownloadProgress(null)
-          setStatus(`Error: ${message}`)
-          break
+    api.onWhisperProgress((data) => {
+      setDownloadProgress(data)
+      if (data.percent < 100) {
+        setStatus(
+          data.mb && data.total
+            ? `Downloading model… ${data.percent}% (${data.mb} / ${data.total} MB)`
+            : 'Downloading model…'
+        )
+      } else {
+        setStatus('Loading model into memory…')
       }
-    }
+    })
 
-    worker.postMessage({ type: 'load', model: MODEL })
-    return () => worker.terminate()
+    api.onWhisperError((msg) => {
+      setModelStatus('error')
+      setDownloadProgress(null)
+      setStatus(`Error: ${msg}`)
+    })
   }, [])
 
   const toggleRecording = useCallback(async () => {
     if (isRecording) {
+      // Stop → triggers onstop → transcribe
       mediaRecorderRef.current?.stop()
       streamRef.current?.getTracks().forEach(t => t.stop())
       setIsRecording(false)
@@ -85,13 +62,29 @@ export default function useWhisper({ onTranscript }) {
         }
 
         recorder.onstop = async () => {
-          const blob = new Blob(chunksRef.current, { type: 'audio/webm' })
-          const arrayBuffer = await blob.arrayBuffer()
-          const audioCtx = new AudioContext({ sampleRate: SAMPLE_RATE })
-          const decoded = await audioCtx.decodeAudioData(arrayBuffer)
-          const float32 = decoded.getChannelData(0)
-          workerRef.current?.postMessage({ type: 'transcribe', audio: float32 }, [float32.buffer])
-          audioCtx.close()
+          try {
+            const blob = new Blob(chunksRef.current, { type: 'audio/webm' })
+            const arrayBuffer = await blob.arrayBuffer()
+            const audioCtx = new AudioContext({ sampleRate: SAMPLE_RATE })
+            const decoded = await audioCtx.decodeAudioData(arrayBuffer)
+            const float32 = decoded.getChannelData(0)
+            audioCtx.close()
+
+            // Send samples as plain Array (structured clone doesn't transfer Float32Array via IPC)
+            const result = await api.transcribe({
+              samples: Array.from(float32),
+              sampleRate: SAMPLE_RATE,
+            })
+
+            if (result.error) {
+              setStatus(`Error: ${result.error}`)
+            } else {
+              if (result.text) onTranscript(result.text)
+              setStatus('Done — click the mic to dictate again')
+            }
+          } catch (err) {
+            setStatus(`Error: ${err.message}`)
+          }
         }
 
         recorder.start()
@@ -101,9 +94,9 @@ export default function useWhisper({ onTranscript }) {
         setStatus(`Microphone error: ${err.message}`)
       }
     }
-  }, [isRecording])
+  }, [isRecording, onTranscript])
 
-  // Space bar shortcut (only when textarea is not focused)
+  // Space bar shortcut
   useEffect(() => {
     const handler = (e) => {
       if (e.code === 'Space' && e.target.tagName !== 'TEXTAREA' && modelStatus === 'ready') {
@@ -117,7 +110,7 @@ export default function useWhisper({ onTranscript }) {
 
   return {
     modelStatus,
-    modelName: MODEL.split('/')[1],
+    modelName: 'whisper-base',
     isRecording,
     toggleRecording,
     status,
