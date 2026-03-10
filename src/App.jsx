@@ -8,56 +8,39 @@ import './App.css'
 
 export default function App() {
   const [content, setContent] = useState('')
-  const [interimText, setInterimText] = useState('')
   const editorRef = useRef(null)
-  // Anchor position where interim text starts (cursor position when mic was clicked)
-  const interimAnchorRef = useRef(null)
+  const cursorRef = useRef(0) // track insertion point across async transcriptions
 
   const {
     status, modelStatus, isRecording, toggleRecording, modelName, downloadProgress,
     devices, selectedDeviceId, setSelectedDeviceId,
-  } = useWhisper({ onTranscript: insertFinalText, onInterim: handleInterim })
+  } = useWhisper({ onTranscript: insertText })
 
   const { openFile, saveFile, saveAs } =
     useFileOps({ content, setContent })
 
-  // Called by Web Speech API with interim (in-progress) text
-  function handleInterim(text) {
-    setInterimText(text)
-    if (!text) interimAnchorRef.current = null
-  }
-
-  // Called when a final transcript arrives
-  function insertFinalText(text) {
-    if (!editorRef.current) return
-    const ta = editorRef.current
-
-    // Use the anchor position (where speech started) to replace any interim text
-    const anchor = interimAnchorRef.current ?? ta.selectionStart
-    if (interimAnchorRef.current === null) interimAnchorRef.current = anchor
-
-    const before = content.slice(0, anchor)
-    const after = content.slice(ta.selectionEnd)
-    const prefix = before.length > 0 && !before.endsWith(' ') && !before.endsWith('\n') ? ' ' : ''
-    const newContent = before + prefix + text + after
-    setContent(newContent)
-    setInterimText('')
-
-    const newPos = anchor + prefix.length + text.length
-    interimAnchorRef.current = newPos
-
+  function insertText(text) {
+    setContent(prev => {
+      const pos = cursorRef.current
+      const before = prev.slice(0, pos)
+      const after  = prev.slice(pos)
+      const prefix = before.length > 0 && !before.endsWith(' ') && !before.endsWith('\n') ? ' ' : ''
+      const inserted = prefix + text
+      cursorRef.current = pos + inserted.length
+      return before + inserted + after
+    })
+    // Move textarea cursor
     requestAnimationFrame(() => {
-      ta.selectionStart = newPos
-      ta.selectionEnd = newPos
-      ta.focus()
+      if (!editorRef.current) return
+      editorRef.current.selectionStart = cursorRef.current
+      editorRef.current.selectionEnd   = cursorRef.current
     })
   }
 
-  // Reset anchor when recording stops
+  // Reset cursor anchor when recording stops
   useEffect(() => {
-    if (!isRecording) {
-      interimAnchorRef.current = null
-      setInterimText('')
+    if (!isRecording && editorRef.current) {
+      cursorRef.current = editorRef.current.selectionStart
     }
   }, [isRecording])
 
@@ -70,18 +53,18 @@ export default function App() {
     return () => window.removeEventListener('keydown', handler)
   }, [saveFile, openFile])
 
+  // Keep cursorRef in sync when user types manually
+  const handleEditorChange = (val) => {
+    setContent(val)
+    if (editorRef.current) cursorRef.current = editorRef.current.selectionStart
+  }
+
   const wordCount = content.trim() ? content.trim().split(/\s+/).length : 0
 
   return (
     <div className="app">
       <Toolbar onOpen={openFile} onSave={saveFile} onSaveAs={saveAs} />
-      <Editor
-        ref={editorRef}
-        value={content}
-        onChange={setContent}
-        interimText={interimText}
-        interimAnchor={interimAnchorRef.current}
-      />
+      <Editor ref={editorRef} value={content} onChange={handleEditorChange} />
       <StatusBar
         status={status}
         modelStatus={modelStatus}

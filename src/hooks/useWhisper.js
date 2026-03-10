@@ -2,63 +2,45 @@ import { useState, useRef, useEffect, useCallback } from 'react'
 
 const SAMPLE_RATE = 16000
 const api = window.electronAPI
-const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
 
-export default function useWhisper({ onTranscript, onInterim }) {
+// Record in overlapping chunks for near-real-time feel.
+// Each chunk is CHUNK_MS long; we transcribe as they arrive.
+const CHUNK_MS = 5000
+
+export default function useWhisper({ onTranscript }) {
   const [modelStatus, setModelStatus] = useState('loading')
   const [isRecording, setIsRecording] = useState(false)
-  const [status, setStatus] = useState('Initializing…')
+  const [status, setStatus] = useState('Loading AI model…')
   const [downloadProgress, setDownloadProgress] = useState(null)
   const [devices, setDevices] = useState([])
   const [selectedDeviceId, setSelectedDeviceId] = useState(null)
-  const [engine, setEngine] = useState('webspeech') // 'webspeech' | 'whisper'
 
-  const recognitionRef = useRef(null)
-  // Whisper fallback refs
-  const mediaRecorderRef = useRef(null)
-  const chunksRef = useRef([])
-  const streamRef = useRef(null)
+  const streamRef        = useRef(null)
+  const recorderRef      = useRef(null)
+  const isRecordingRef   = useRef(false)
+  const transcribingRef  = useRef(false)
 
-  // ── Detect which engine to use ──────────────────────────────────────────────
+  // ── Whisper IPC events ──────────────────────────────────────────────────────
   useEffect(() => {
-    if (SpeechRecognition) {
-      setEngine('webspeech')
-      setModelStatus('ready')
-      setStatus('Ready — click the mic or press Space to dictate')
-    } else {
-      setEngine('whisper')
-      // Fall through to Whisper IPC loading below
-    }
-  }, [])
-
-  // ── Whisper IPC events (fallback) ───────────────────────────────────────────
-  useEffect(() => {
-    if (!api) return
     api.onWhisperReady(() => {
-      if (engine === 'whisper') {
-        setModelStatus('ready')
-        setDownloadProgress(null)
-        setStatus('Ready — click the mic or press Space to dictate')
-      }
+      setModelStatus('ready')
+      setDownloadProgress(null)
+      setStatus('Ready — click the mic or press Space to dictate')
     })
     api.onWhisperProgress((data) => {
-      if (engine === 'whisper') {
-        setDownloadProgress(data)
-        setStatus(
-          data.percent < 100
-            ? `Downloading model… ${data.percent}% (${data.mb} / ${data.total} MB)`
-            : 'Loading model into memory…'
-        )
-      }
+      setDownloadProgress(data)
+      setStatus(
+        data.percent < 100
+          ? `Downloading model… ${data.percent}% (${data.mb} / ${data.total} MB)`
+          : 'Loading model into memory…'
+      )
     })
     api.onWhisperError((msg) => {
-      if (engine === 'whisper') {
-        setModelStatus('error')
-        setDownloadProgress(null)
-        setStatus(`Error: ${msg}`)
-      }
+      setModelStatus('error')
+      setDownloadProgress(null)
+      setStatus(`Error: ${msg}`)
     })
-  }, [engine])
+  }, [])
 
   // ── Enumerate microphones ───────────────────────────────────────────────────
   useEffect(() => {
@@ -75,125 +57,92 @@ export default function useWhisper({ onTranscript, onInterim }) {
     return () => navigator.mediaDevices.removeEventListener('devicechange', loadDevices)
   }, [])
 
-  // ── Web Speech API recording ────────────────────────────────────────────────
-  const startWebSpeech = useCallback(() => {
-    const rec = new SpeechRecognition()
-    rec.continuous = true
-    rec.interimResults = true
-    rec.lang = '' // auto-detect from system language
+  // ── Transcribe a blob chunk ─────────────────────────────────────────────────
+  const transcribeChunk = useCallback(async (blob) => {
+    if (!blob.size) return
+    transcribingRef.current = true
+    try {
+      const arrayBuffer = await blob.arrayBuffer()
+      const audioCtx = new AudioContext({ sampleRate: SAMPLE_RATE })
+      const decoded = await audioCtx.decodeAudioData(arrayBuffer)
+      const float32 = decoded.getChannelData(0)
+      audioCtx.close()
 
-    rec.onresult = (e) => {
-      let interim = ''
-      let final = ''
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const t = e.results[i][0].transcript
-        if (e.results[i].isFinal) final += t
-        else interim += t
-      }
-      if (final) onTranscript(final)
-      if (onInterim) onInterim(interim)
+      const result = await api.transcribe({
+        samples: Array.from(float32),
+        sampleRate: SAMPLE_RATE,
+      })
+
+      if (result?.text) onTranscript(result.text)
+    } catch (err) {
+      console.error('[transcribeChunk]', err)
     }
+    transcribingRef.current = false
+  }, [onTranscript])
 
-    rec.onerror = (e) => {
-      if (e.error === 'not-allowed') {
-        setStatus('Microphone access denied')
-      } else if (e.error !== 'aborted') {
-        setStatus(`Speech error: ${e.error}`)
-      }
-      setIsRecording(false)
-      if (onInterim) onInterim('')
-    }
-
-    rec.onend = () => {
-      // Auto-restart if still recording (Web Speech stops after silence)
-      if (recognitionRef.current === rec && isRecordingRef.current) {
-        rec.start()
-      } else {
-        setIsRecording(false)
-        if (onInterim) onInterim('')
-        setStatus('Done — click the mic to dictate again')
-      }
-    }
-
-    rec.start()
-    recognitionRef.current = rec
-    setIsRecording(true)
-    setStatus('Listening… speak now')
-  }, [onTranscript, onInterim])
-
-  const stopWebSpeech = useCallback(() => {
-    isRecordingRef.current = false
-    recognitionRef.current?.stop()
-    recognitionRef.current = null
-    setIsRecording(false)
-    if (onInterim) onInterim('')
-    setStatus('Ready — click the mic or press Space to dictate')
-  }, [onInterim])
-
-  // Ref to track recording state inside closures
-  const isRecordingRef = useRef(false)
-  useEffect(() => { isRecordingRef.current = isRecording }, [isRecording])
-
-  // ── Whisper fallback recording ──────────────────────────────────────────────
-  const startWhisper = useCallback(async () => {
+  // ── Start recording in a loop of short chunks ───────────────────────────────
+  const startRecording = useCallback(async () => {
     try {
       const audioConstraints = selectedDeviceId
         ? { deviceId: { exact: selectedDeviceId } }
         : true
       const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints })
       streamRef.current = stream
-      chunksRef.current = []
-
-      const recorder = new MediaRecorder(stream)
-      mediaRecorderRef.current = recorder
-
-      recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) chunksRef.current.push(e.data)
-      }
-
-      recorder.onstop = async () => {
-        setStatus('Transcribing…')
-        try {
-          const blob = new Blob(chunksRef.current, { type: 'audio/webm' })
-          const arrayBuffer = await blob.arrayBuffer()
-          const audioCtx = new AudioContext({ sampleRate: SAMPLE_RATE })
-          const decoded = await audioCtx.decodeAudioData(arrayBuffer)
-          const float32 = decoded.getChannelData(0)
-          audioCtx.close()
-          const result = await api.transcribe({ samples: Array.from(float32), sampleRate: SAMPLE_RATE })
-          if (result.error) {
-            setStatus(`Error: ${result.error}`)
-          } else {
-            if (result.text) onTranscript(result.text)
-            setStatus('Done — click the mic to dictate again')
-          }
-        } catch (err) {
-          setStatus(`Error: ${err.message}`)
-        }
-      }
-
-      recorder.start()
+      isRecordingRef.current = true
       setIsRecording(true)
       setStatus('Listening… speak now')
+
+      const recordChunk = () => {
+        if (!isRecordingRef.current) return
+
+        const recorder = new MediaRecorder(stream)
+        recorderRef.current = recorder
+        const chunks = []
+
+        recorder.ondataavailable = (e) => {
+          if (e.data.size > 0) chunks.push(e.data)
+        }
+
+        recorder.onstop = () => {
+          const blob = new Blob(chunks, { type: 'audio/webm' })
+          transcribeChunk(blob)
+          // Start next chunk immediately if still recording
+          if (isRecordingRef.current) recordChunk()
+        }
+
+        recorder.start()
+        // Stop this chunk after CHUNK_MS to trigger transcription
+        setTimeout(() => {
+          if (recorder.state === 'recording') recorder.stop()
+        }, CHUNK_MS)
+      }
+
+      recordChunk()
     } catch (err) {
       setStatus(`Microphone error: ${err.message}`)
+      setIsRecording(false)
+      isRecordingRef.current = false
     }
-  }, [selectedDeviceId, onTranscript])
+  }, [selectedDeviceId, transcribeChunk])
 
-  const stopWhisper = useCallback(() => {
-    mediaRecorderRef.current?.stop()
+  // ── Stop recording ──────────────────────────────────────────────────────────
+  const stopRecording = useCallback(() => {
+    isRecordingRef.current = false
+    recorderRef.current?.stop()
     streamRef.current?.getTracks().forEach(t => t.stop())
+    streamRef.current = null
     setIsRecording(false)
+    setStatus('Ready — click the mic or press Space to dictate')
   }, [])
 
   // ── Toggle ──────────────────────────────────────────────────────────────────
-  const toggleRecording = useCallback(async () => {
-    if (isRecording) {
-      engine === 'webspeech' ? stopWebSpeech() : stopWhisper()
+  const toggleRecording = useCallback(() => {
+    if (isRecordingRef.current) {
+      stopRecording()
     } else {
-      engine === 'webspeech' ? startWebSpeech() : await startWhisper()
+      startRecording()
     }
-  }, [isRecording, engine, startWebSpeech, stopWebSpeech, startWhisper, stopWhisper])
+  }, [startRecording, stopRecording])
 
   // ── Space shortcut ──────────────────────────────────────────────────────────
   useEffect(() => {
@@ -209,7 +158,7 @@ export default function useWhisper({ onTranscript, onInterim }) {
 
   return {
     modelStatus,
-    modelName: engine === 'webspeech' ? 'Web Speech' : 'whisper-base',
+    modelName: 'whisper-base',
     isRecording,
     toggleRecording,
     status,
@@ -217,6 +166,5 @@ export default function useWhisper({ onTranscript, onInterim }) {
     devices,
     selectedDeviceId,
     setSelectedDeviceId,
-    engine,
   }
 }
