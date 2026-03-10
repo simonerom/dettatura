@@ -16,7 +16,9 @@ async function loadWhisper() {
   try {
     const { pipeline, env } = await import('@xenova/transformers')
     env.allowLocalModels = false
-    env.useBrowserCache = true
+    env.useBrowserCache = false
+    // Cache models in the app's user data directory
+    env.cacheDir = path.join(app.getPath('userData'), 'models')
 
     transcriber = await pipeline(
       'automatic-speech-recognition',
