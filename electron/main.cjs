@@ -112,7 +112,12 @@ app.on('window-all-closed', () => {
 
 // ── IPC: config ───────────────────────────────────────────────────────────────
 ipcMain.handle('config:get', () => readConfig())
-ipcMain.handle('config:set', (_, data) => { writeConfig({ ...readConfig(), ...data }); return true })
+ipcMain.handle('config:set', (_, data) => {
+  console.log('[config:set] received:', JSON.stringify(data).slice(0, 60))
+  writeConfig({ ...readConfig(), ...data })
+  console.log('[config:set] saved to:', getConfigPath())
+  return true
+})
 
 // ── IPC: Deepgram ─────────────────────────────────────────────────────────────
 ipcMain.handle('deepgram:start', async (_, { language }) => {

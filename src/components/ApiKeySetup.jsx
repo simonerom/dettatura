@@ -6,7 +6,7 @@ export default function ApiKeySetup({ onSave }) {
 
   function handleSave() {
     const trimmed = key.trim()
-    if (!trimmed.startsWith('Token ') && trimmed.length < 20) {
+    if (trimmed.length < 10) {
       setError('Please enter a valid Deepgram API key')
       return
     }
