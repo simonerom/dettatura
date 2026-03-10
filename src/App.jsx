@@ -136,6 +136,7 @@ export default function App() {
 
   if (!apiKey || showSettings) return (
     <ApiKeySetup
+      key={showSettings ? 'open' : 'init'}
       onSave={handleSaveKey}
       existingGladiaKey={apiKey || ''}
       existingGroqKey={groqKey}
