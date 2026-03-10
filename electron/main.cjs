@@ -19,12 +19,12 @@ function writeConfig(data) {
 let dgConnection = null
 
 async function startDeepgram(apiKey, language) {
-  const { createClient, LiveTranscriptionEvents } = await import('@deepgram/sdk')
-  const dg = createClient(apiKey)
+  const sdk = require('@deepgram/sdk')
+  const client = new sdk.DeepgramClient(apiKey)
 
-  const conn = dg.listen.live({
-    model:           'nova-2',
-    language:        language || 'multi', // auto multi-language
+  const conn = client.listen.v1.connect({
+    model:           'nova-3',
+    language:        language || 'multi',
     smart_format:    true,
     interim_results: true,
     punctuate:       true,
@@ -33,27 +33,28 @@ async function startDeepgram(apiKey, language) {
     channels:        1,
   })
 
-  conn.on(LiveTranscriptionEvents.Open, () => {
+  conn.on('open', () => {
     mainWin?.webContents.send('deepgram:ready')
   })
 
-  conn.on(LiveTranscriptionEvents.Transcript, (data) => {
-    const alt = data.channel?.alternatives?.[0]
+  conn.on('message', (data) => {
+    // data is the parsed JSON object from Deepgram
+    const alt = data?.channel?.alternatives?.[0]
     if (!alt) return
-    const text     = alt.transcript
-    const isFinal  = data.is_final
-    const speech   = data.speech_final
+    const text    = alt.transcript
+    const isFinal = data.is_final
+    const speech  = data.speech_final
     if (text) {
       mainWin?.webContents.send('deepgram:transcript', { text, isFinal, speechFinal: speech })
     }
   })
 
-  conn.on(LiveTranscriptionEvents.Error, (err) => {
+  conn.on('error', (err) => {
     console.error('[Deepgram]', err)
     mainWin?.webContents.send('deepgram:error', String(err))
   })
 
-  conn.on(LiveTranscriptionEvents.Close, () => {
+  conn.on('close', () => {
     mainWin?.webContents.send('deepgram:closed')
     dgConnection = null
   })
@@ -112,7 +113,7 @@ ipcMain.handle('config:set', (_, data) => { writeConfig({ ...readConfig(), ...da
 ipcMain.handle('deepgram:start', async (_, { apiKey, language }) => {
   try {
     if (dgConnection) {
-      try { dgConnection.finish() } catch {}
+      try { dgConnection.close() } catch {}
       dgConnection = null
     }
     await startDeepgram(apiKey, language)
@@ -124,7 +125,7 @@ ipcMain.handle('deepgram:start', async (_, { apiKey, language }) => {
 
 ipcMain.handle('deepgram:stop', () => {
   if (dgConnection) {
-    try { dgConnection.finish() } catch {}
+    try { dgConnection.close() } catch {}
     dgConnection = null
   }
 })
@@ -132,7 +133,7 @@ ipcMain.handle('deepgram:stop', () => {
 // Renderer sends raw PCM chunks here
 ipcMain.on('deepgram:audio', (_, buffer) => {
   if (dgConnection) {
-    try { dgConnection.send(buffer) } catch (e) { console.error('[audio send]', e) }
+    try { dgConnection.sendMedia(Buffer.from(buffer)) } catch (e) { console.error('[audio send]', e) }
   }
 })
 
