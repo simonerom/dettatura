@@ -16,9 +16,10 @@ const LANGUAGES = [
 ]
 
 export default function StatusBar({
-  status, modelStatus, modelName, isRecording, onToggleRecording, wordCount,
+  status, modelStatus, isRecording, onToggleRecording, wordCount,
   devices, selectedDeviceId, onSelectDevice,
   language, onChangeLanguage,
+  aiCorrect, hasGroqKey, onToggleAiCorrect,
 }) {
   return (
     <div className="statusbar">
@@ -27,6 +28,15 @@ export default function StatusBar({
       <Waveform active={isRecording} />
       <span className="status-text">{status}</span>
       <div className="statusbar-right">
+        {hasGroqKey && (
+          <button
+            className={`ai-toggle ${aiCorrect ? 'ai-toggle--on' : ''}`}
+            onClick={onToggleAiCorrect}
+            title={aiCorrect ? 'AI correction ON — click to disable' : 'AI correction OFF — click to enable'}
+          >
+            ✦ AI
+          </button>
+        )}
         <select
           className="lang-select"
           value={language}

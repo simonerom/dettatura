@@ -315,6 +315,26 @@
 }
 .lang-select:disabled { opacity: 0.5; cursor: not-allowed; }
 
+/* ── AI correction toggle ──────────────────────────────────────────────────── */
+.ai-toggle {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--fg-dim);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 3px 8px;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+.ai-toggle--on {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.ai-toggle:hover { opacity: 0.8; }
+
 /* ── Toolbar dim button ────────────────────────────────────────────────────── */
 .btn--dim {
   opacity: 0.5;

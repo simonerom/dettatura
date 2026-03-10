@@ -5,6 +5,43 @@ const fs   = require('fs')
 const isDev = process.env.NODE_ENV === 'development'
 let mainWin = null
 
+// ── Groq AI post-processing ───────────────────────────────────────────────────
+let groqClient = null
+
+function getGroq() {
+  if (groqClient) return groqClient
+  const key = readConfig().groqKey
+  if (!key) return null
+  const { Groq } = require('groq-sdk')
+  groqClient = new Groq({ apiKey: key })
+  return groqClient
+}
+
+async function cleanTranscript(text) {
+  const cfg = readConfig()
+  if (!cfg.aiCorrect && cfg.aiCorrect !== undefined) return text
+  const groq = getGroq()
+  if (!groq) return text // no key → return as-is
+  try {
+    const chat = await groq.chat.completions.create({
+      model: 'llama-3.1-8b-instant',
+      temperature: 0,
+      max_tokens: 256,
+      messages: [
+        {
+          role: 'system',
+          content: `You are a transcription corrector. Fix speech-to-text errors, grammar, punctuation and capitalization in the given text. Output ONLY the corrected text, nothing else. Do not add explanations, do not change the meaning or language.`,
+        },
+        { role: 'user', content: text },
+      ],
+    })
+    return chat.choices[0]?.message?.content?.trim() || text
+  } catch (err) {
+    console.error('[Groq]', err.message)
+    return text
+  }
+}
+
 // ── API key persistence ───────────────────────────────────────────────────────
 // Use app.getPath lazily so it works in both dev (Electron) and prod
 function getConfigPath() {
@@ -80,11 +117,12 @@ async function startGladia(apiKey, language) {
         const data = JSON.parse(raw.toString())
         console.log('[Gladia msg]', data.type, JSON.stringify(data).slice(0, 200))
         if (data.type !== 'transcript') return
-        const text = (data?.data?.utterance?.text ?? '').trim()
-        console.log('[Gladia transcript]', JSON.stringify({ text, is_final: data?.data?.is_final }))
-        if (text) {
+        const raw = (data?.data?.utterance?.text ?? '').trim()
+        if (!raw) return
+        // Run AI correction async — send result when ready
+        cleanTranscript(raw).then(text => {
           mainWin?.webContents.send('deepgram:transcript', { text, isFinal: true })
-        }
+        })
       } catch {}
     })
 
@@ -150,9 +188,8 @@ app.on('window-all-closed', () => {
 // ── IPC: config ───────────────────────────────────────────────────────────────
 ipcMain.handle('config:get', () => readConfig())
 ipcMain.handle('config:set', (_, data) => {
-  console.log('[config:set] received:', JSON.stringify(data).slice(0, 60))
   writeConfig({ ...readConfig(), ...data })
-  console.log('[config:set] saved to:', getConfigPath())
+  if (data.groqKey) groqClient = null // reset cached client
   return true
 })
 

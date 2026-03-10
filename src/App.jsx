@@ -13,6 +13,8 @@ export default function App() {
   const [content, setContent]       = useState('')
   const [interimText, setInterimText] = useState('')
   const [apiKey, setApiKey]         = useState(null)   // null = not loaded yet
+  const [groqKey, setGroqKey]       = useState('')
+  const [aiCorrect, setAiCorrect]   = useState(true)
   const [language, setLanguage]     = useState('multi')
   const [devices, setDevices]       = useState([])
   const [selectedDeviceId, setSelectedDeviceId] = useState(null)
@@ -23,7 +25,10 @@ export default function App() {
 
   // ── Load config ────────────────────────────────────────────────────────────
   useEffect(() => {
-    api.getConfig().then(cfg => setApiKey(cfg.deepgramKey || ''))
+    api.getConfig().then(cfg => {
+      setApiKey(cfg.deepgramKey || '')
+      setGroqKey(cfg.groqKey || '')
+    })
   }, [])
 
   // ── Enumerate microphones ──────────────────────────────────────────────────
@@ -114,9 +119,10 @@ export default function App() {
     if (editorRef.current) cursorRef.current = editorRef.current.selectionStart
   }
 
-  const handleSaveKey = async (key) => {
-    await api.setConfig({ deepgramKey: key })
-    setApiKey(key)
+  const handleSaveKey = async ({ gladiaKey, groqKey: gk }) => {
+    await api.setConfig({ deepgramKey: gladiaKey, groqKey: gk })
+    setApiKey(gladiaKey)
+    setGroqKey(gk)
   }
 
   const handleChangeKey = () => setApiKey('')
@@ -126,7 +132,7 @@ export default function App() {
   // ── Render ─────────────────────────────────────────────────────────────────
   if (apiKey === null) return null // loading config
 
-  if (!apiKey) return <ApiKeySetup onSave={handleSaveKey} />
+  if (!apiKey) return <ApiKeySetup onSave={handleSaveKey} existingGroqKey={groqKey} />
 
   return (
     <div className="app">
@@ -149,6 +155,13 @@ export default function App() {
         selectedDeviceId={selectedDeviceId}
         onSelectDevice={setSelectedDeviceId}
         language={language}
+        aiCorrect={aiCorrect}
+        hasGroqKey={!!groqKey}
+        onToggleAiCorrect={() => {
+          const next = !aiCorrect
+          setAiCorrect(next)
+          api.setConfig({ aiCorrect: next })
+        }}
         onChangeLanguage={setLanguage}
       />
     </div>
