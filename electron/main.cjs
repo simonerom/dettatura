@@ -24,49 +24,49 @@ function writeConfig(data) {
 let dgConnection = null
 
 async function startDeepgram(apiKey, language) {
-  console.log('[startDeepgram] key passed in:', apiKey ? apiKey.slice(0,8)+'…' : 'EMPTY/UNDEFINED')
-  const sdk = require('@deepgram/sdk')
-  const client = new sdk.DeepgramClient(apiKey)
+  const { WebSocket } = require('ws')
 
-  const conn = await client.listen.v1.connect({
-    model:           'nova-3',
-    language:        language || 'multi',
-    smart_format:    true,
-    interim_results: true,
-    punctuate:       true,
-    encoding:        'linear16',
-    sample_rate:     16000,
-    channels:        1,
+  const lang = (language && language !== 'multi') ? `&language=${language}` : ''
+  const url = `wss://api.deepgram.com/v1/listen?model=nova-2&encoding=linear16&sample_rate=16000&channels=1&interim_results=true&smart_format=true&punctuate=true${lang}`
+
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(url, { headers: { Authorization: `Token ${apiKey}` } })
+
+    ws.on('open', () => {
+      dgConnection = ws
+      mainWin?.webContents.send('deepgram:ready')
+      resolve(ws)
+    })
+
+    ws.on('message', (raw) => {
+      try {
+        const data = JSON.parse(raw.toString())
+        const alt = data?.channel?.alternatives?.[0]
+        if (!alt) return
+        const text    = alt.transcript
+        const isFinal = data.is_final
+        if (text) {
+          mainWin?.webContents.send('deepgram:transcript', { text, isFinal })
+        }
+      } catch {}
+    })
+
+    ws.on('error', (err) => {
+      console.error('[Deepgram WS error]', err.message)
+      mainWin?.webContents.send('deepgram:error', err.message)
+      dgConnection = null
+      reject(err)
+    })
+
+    ws.on('close', (code, reason) => {
+      console.log('[Deepgram WS close]', code, reason.toString())
+      mainWin?.webContents.send('deepgram:closed')
+      dgConnection = null
+    })
+
+    // Reject if no open within 5s
+    setTimeout(() => { if (!dgConnection) reject(new Error('Connection timeout')) }, 5000)
   })
-
-  conn.on('open', () => {
-    mainWin?.webContents.send('deepgram:ready')
-  })
-
-  conn.on('message', (data) => {
-    // data is the parsed JSON object from Deepgram
-    const alt = data?.channel?.alternatives?.[0]
-    if (!alt) return
-    const text    = alt.transcript
-    const isFinal = data.is_final
-    const speech  = data.speech_final
-    if (text) {
-      mainWin?.webContents.send('deepgram:transcript', { text, isFinal, speechFinal: speech })
-    }
-  })
-
-  conn.on('error', (err) => {
-    console.error('[Deepgram]', err)
-    mainWin?.webContents.send('deepgram:error', String(err))
-  })
-
-  conn.on('close', () => {
-    mainWin?.webContents.send('deepgram:closed')
-    dgConnection = null
-  })
-
-  dgConnection = conn
-  return conn
 }
 
 // ── Window ────────────────────────────────────────────────────────────────────
@@ -147,10 +147,9 @@ ipcMain.handle('deepgram:stop', () => {
   }
 })
 
-// Renderer sends raw PCM chunks here
 ipcMain.on('deepgram:audio', (_, buffer) => {
-  if (dgConnection) {
-    try { dgConnection.sendMedia(Buffer.from(buffer)) } catch (e) { console.error('[audio send]', e) }
+  if (dgConnection && dgConnection.readyState === 1 /* OPEN */) {
+    try { dgConnection.send(Buffer.from(buffer)) } catch (e) { console.error('[audio send]', e) }
   }
 })
 
