@@ -24,6 +24,7 @@ function writeConfig(data) {
 let dgConnection = null
 
 async function startDeepgram(apiKey, language) {
+  console.log('[startDeepgram] key passed in:', apiKey ? apiKey.slice(0,8)+'…' : 'EMPTY/UNDEFINED')
   const sdk = require('@deepgram/sdk')
   const client = new sdk.DeepgramClient(apiKey)
 
