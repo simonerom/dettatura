@@ -12,7 +12,12 @@ export default function useDeepgram({ onFinal, onInterim, apiKey, language }) {
   const processorRef    = useRef(null)
   const audioCtxRef     = useRef(null)
   const isRecordingRef  = useRef(false)
-  const interimRef      = useRef('') // current interim text
+  const interimRef      = useRef('')
+  // Always-fresh refs so callbacks don't capture stale values
+  const apiKeyRef       = useRef(apiKey)
+  const languageRef     = useRef(language)
+  useEffect(() => { apiKeyRef.current = apiKey },   [apiKey])
+  useEffect(() => { languageRef.current = language }, [language])
 
   // ── Listen to Deepgram events from main process ───────────────────────────
   useEffect(() => {
@@ -48,13 +53,15 @@ export default function useDeepgram({ onFinal, onInterim, apiKey, language }) {
 
   // ── Start ─────────────────────────────────────────────────────────────────
   const startRecording = useCallback(async (deviceId) => {
-    if (!apiKey) { setStatus('No API key — click ⚙ to set your Deepgram key'); return }
+    const key = apiKeyRef.current
+    const lang = languageRef.current
+    if (!key) { setStatus('No API key — click ⚙ to set your Deepgram key'); return }
 
     setStatus('Connecting…')
     setDgReady(false)
 
     // 1. Open Deepgram WebSocket
-    const res = await api.dgStart({ apiKey, language: language || 'multi' })
+    const res = await api.dgStart({ apiKey: key, language: lang || 'multi' })
     if (res.error) { setStatus(`Error: ${res.error}`); return }
 
     // 2. Open microphone
