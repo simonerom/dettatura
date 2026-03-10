@@ -34,6 +34,9 @@ async function startGladia(apiKey, language) {
     bit_depth: 16,
     channels: 1,
     ...(language && language !== 'multi' ? { language } : {}),
+    realtime_processing: {
+      partial_transcript: true,
+    },
   })
 
   const wsUrl = await new Promise((resolve, reject) => {
@@ -79,11 +82,10 @@ async function startGladia(apiKey, language) {
       try {
         const data = JSON.parse(raw.toString())
         console.log('[Gladia msg]', data.type, JSON.stringify(data).slice(0, 200))
-        if (data.type !== 'transcript') return
-        // Gladia v2: data.data.transcription.text + data.data.is_final
-        const transcription = data?.data?.transcription ?? data?.data
-        const text    = (transcription?.text ?? transcription?.transcript ?? '').trim()
-        const isFinal = data?.data?.is_final ?? false
+        const isPartial = data.type === 'partial_transcript'
+        if (data.type !== 'transcript' && !isPartial) return
+        const text    = (data?.data?.utterance?.text ?? '').trim()
+        const isFinal = !isPartial && (data?.data?.is_final ?? true)
         if (text) {
           mainWin?.webContents.send('deepgram:transcript', { text, isFinal })
         }
