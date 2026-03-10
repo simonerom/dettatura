@@ -34,9 +34,6 @@ async function startGladia(apiKey, language) {
     bit_depth: 16,
     channels: 1,
     ...(language && language !== 'multi' ? { language } : {}),
-    realtime_processing: {
-      partial_transcript: true,
-    },
   })
 
   const wsUrl = await new Promise((resolve, reject) => {
