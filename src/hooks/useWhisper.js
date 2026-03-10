@@ -7,13 +7,13 @@ export default function useWhisper({ onTranscript }) {
   const [modelStatus, setModelStatus] = useState('idle') // idle | loading | ready | error
   const [isRecording, setIsRecording] = useState(false)
   const [status, setStatus] = useState('Loading AI model…')
+  const [downloadProgress, setDownloadProgress] = useState(null) // null | { percent, file, mb, total }
 
   const workerRef = useRef(null)
   const mediaRecorderRef = useRef(null)
   const chunksRef = useRef([])
   const streamRef = useRef(null)
 
-  // Boot the worker and load the model once
   useEffect(() => {
     const worker = new Worker(
       new URL('../workers/whisper.worker.js', import.meta.url),
@@ -22,14 +22,27 @@ export default function useWhisper({ onTranscript }) {
     workerRef.current = worker
 
     worker.onmessage = (e) => {
-      const { type, text, message } = e.data
+      const { type, text, message, file, percent, mb, total } = e.data
       switch (type) {
         case 'loading':
           setModelStatus('loading')
           setStatus('Downloading model (first run only)…')
           break
+        case 'progress':
+          setDownloadProgress({ percent, file: file?.split('/').pop(), mb, total })
+          if (percent < 100) {
+            setStatus(
+              mb && total !== '?'
+                ? `Downloading model… ${percent}% (${mb} / ${total} MB)`
+                : `Downloading model…`
+            )
+          } else {
+            setStatus('Loading model into memory…')
+          }
+          break
         case 'ready':
           setModelStatus('ready')
+          setDownloadProgress(null)
           setStatus('Ready — click the mic or press Space to dictate')
           break
         case 'transcribing':
@@ -40,25 +53,25 @@ export default function useWhisper({ onTranscript }) {
           setStatus('Done — click the mic to dictate again')
           break
         case 'error':
+          console.error('[Whisper worker error]', message)
+          setModelStatus('error')
+          setDownloadProgress(null)
           setStatus(`Error: ${message}`)
           break
       }
     }
 
     worker.postMessage({ type: 'load', model: MODEL })
-
     return () => worker.terminate()
   }, [])
 
   const toggleRecording = useCallback(async () => {
     if (isRecording) {
-      // Stop
       mediaRecorderRef.current?.stop()
       streamRef.current?.getTracks().forEach(t => t.stop())
       setIsRecording(false)
       setStatus('Transcribing…')
     } else {
-      // Start
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
         streamRef.current = stream
@@ -104,9 +117,10 @@ export default function useWhisper({ onTranscript }) {
 
   return {
     modelStatus,
-    modelName: 'whisper-base',
+    modelName: MODEL.split('/')[1],
     isRecording,
     toggleRecording,
     status,
+    downloadProgress,
   }
 }

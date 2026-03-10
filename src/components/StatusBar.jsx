@@ -1,13 +1,24 @@
-import { useEffect, useRef } from 'react'
 import MicButton from './MicButton'
 import Waveform from './Waveform'
 
 export default function StatusBar({
-  status, modelStatus, modelName, isRecording, onToggleRecording, wordCount
+  status, modelStatus, modelName, isRecording, onToggleRecording, wordCount, downloadProgress
 }) {
   return (
     <div className="statusbar">
-      <MicButton isRecording={isRecording} onClick={onToggleRecording} disabled={modelStatus !== 'ready'} />
+      {downloadProgress && downloadProgress.percent < 100 && (
+        <div className="download-bar-wrap">
+          <div
+            className="download-bar"
+            style={{ width: `${downloadProgress.percent}%` }}
+          />
+        </div>
+      )}
+      <MicButton
+        isRecording={isRecording}
+        onClick={onToggleRecording}
+        disabled={modelStatus !== 'ready'}
+      />
       <Waveform active={isRecording} />
       <span className="status-text">{status}</span>
       <div className="statusbar-right">

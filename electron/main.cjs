@@ -5,15 +5,33 @@ const fs = require('fs')
 const isDev = process.env.NODE_ENV === 'development'
 
 function createWindow() {
-  // Required for SharedArrayBuffer (Transformers.js uses it)
+  // Grant microphone permission automatically
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+    if (permission === 'media') return callback(true)
+    callback(false)
+  })
+
+  session.defaultSession.setPermissionCheckHandler((webContents, permission) => {
+    if (permission === 'media') return true
+    return false
+  })
+
+  // Set COOP/COEP only for local requests (needed for SharedArrayBuffer in WASM)
+  // but leave external requests (HuggingFace CDN) untouched
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
-    callback({
-      responseHeaders: {
-        ...details.responseHeaders,
-        'Cross-Origin-Opener-Policy':   ['same-origin'],
-        'Cross-Origin-Embedder-Policy': ['require-corp'],
-      },
-    })
+    const isLocal = details.url.startsWith('http://localhost') ||
+                    details.url.startsWith('file://')
+    if (isLocal) {
+      callback({
+        responseHeaders: {
+          ...details.responseHeaders,
+          'Cross-Origin-Opener-Policy':   ['same-origin'],
+          'Cross-Origin-Embedder-Policy': ['credentialless'],
+        },
+      })
+    } else {
+      callback({ responseHeaders: details.responseHeaders })
+    }
   })
 
   const win = new BrowserWindow({

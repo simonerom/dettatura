@@ -10,7 +10,7 @@ export default function App() {
   const [content, setContent] = useState('')
   const editorRef = useRef(null)
 
-  const { status, modelStatus, isRecording, toggleRecording, modelName } =
+  const { status, modelStatus, isRecording, toggleRecording, modelName, downloadProgress } =
     useWhisper({ onTranscript: insertText })
 
   const { openFile, saveFile, saveAs } =
@@ -62,6 +62,7 @@ export default function App() {
         isRecording={isRecording}
         onToggleRecording={toggleRecording}
         wordCount={wordCount}
+        downloadProgress={downloadProgress}
       />
     </div>
   )

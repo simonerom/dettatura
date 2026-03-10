@@ -205,3 +205,24 @@
   align-self: center;
 }
 .waveform--active .waveform-bar { background: var(--accent); }
+
+/* ── Download progress bar ─────────────────────────────────────────────────── */
+.download-bar-wrap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.download-bar {
+  height: 100%;
+  background: var(--accent);
+  transition: width 300ms ease;
+}
+
+.statusbar {
+  position: relative;
+}
