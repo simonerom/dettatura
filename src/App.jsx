@@ -2,24 +2,62 @@ import { useState, useRef, useEffect } from 'react'
 import Editor from './components/Editor'
 import Toolbar from './components/Toolbar'
 import StatusBar from './components/StatusBar'
-import useWhisper from './hooks/useWhisper'
+import ApiKeySetup from './components/ApiKeySetup'
+import useDeepgram from './hooks/useDeepgram'
 import useFileOps from './hooks/useFileOps'
 import './App.css'
 
+const api = window.electronAPI
+
 export default function App() {
-  const [content, setContent] = useState('')
-  const editorRef = useRef(null)
-  const cursorRef = useRef(0) // track insertion point across async transcriptions
+  const [content, setContent]       = useState('')
+  const [interimText, setInterimText] = useState('')
+  const [apiKey, setApiKey]         = useState(null)   // null = not loaded yet
+  const [language, setLanguage]     = useState('multi')
+  const [devices, setDevices]       = useState([])
+  const [selectedDeviceId, setSelectedDeviceId] = useState(null)
 
-  const {
-    status, modelStatus, isRecording, toggleRecording, modelName, downloadProgress,
-    devices, selectedDeviceId, setSelectedDeviceId,
-  } = useWhisper({ onTranscript: insertText })
+  const editorRef    = useRef(null)
+  const cursorRef    = useRef(0)
+  const interimStartRef = useRef(null) // where interim text begins in content
 
-  const { openFile, saveFile, saveAs } =
-    useFileOps({ content, setContent })
+  // ── Load config ────────────────────────────────────────────────────────────
+  useEffect(() => {
+    api.getConfig().then(cfg => setApiKey(cfg.deepgramKey || ''))
+  }, [])
 
-  function insertText(text) {
+  // ── Enumerate microphones ──────────────────────────────────────────────────
+  useEffect(() => {
+    async function loadDevices() {
+      try {
+        const tmp = await navigator.mediaDevices.getUserMedia({ audio: true })
+        tmp.getTracks().forEach(t => t.stop())
+      } catch (_) {}
+      const all = await navigator.mediaDevices.enumerateDevices()
+      setDevices(all.filter(d => d.kind === 'audioinput'))
+    }
+    loadDevices()
+    navigator.mediaDevices.addEventListener('devicechange', loadDevices)
+    return () => navigator.mediaDevices.removeEventListener('devicechange', loadDevices)
+  }, [])
+
+  // ── Deepgram ───────────────────────────────────────────────────────────────
+  const { isRecording, status, toggleRecording } = useDeepgram({
+    apiKey,
+    language,
+    onFinal:  insertFinalText,
+    onInterim: handleInterim,
+  })
+
+  function handleInterim(text) {
+    setInterimText(text)
+    if (!text) interimStartRef.current = null
+  }
+
+  function insertFinalText(text) {
+    setInterimText('')
+    interimStartRef.current = null
+
     setContent(prev => {
       const pos = cursorRef.current
       const before = prev.slice(0, pos)
@@ -29,7 +67,7 @@ export default function App() {
       cursorRef.current = pos + inserted.length
       return before + inserted + after
     })
-    // Move textarea cursor
+
     requestAnimationFrame(() => {
       if (!editorRef.current) return
       editorRef.current.selectionStart = cursorRef.current
@@ -37,12 +75,18 @@ export default function App() {
     })
   }
 
-  // Reset cursor anchor when recording stops
   useEffect(() => {
-    if (!isRecording && editorRef.current) {
-      cursorRef.current = editorRef.current.selectionStart
+    if (!isRecording) {
+      setInterimText('')
+      interimStartRef.current = null
+      if (editorRef.current) cursorRef.current = editorRef.current.selectionStart
+    } else {
+      if (editorRef.current) cursorRef.current = editorRef.current.selectionStart
     }
   }, [isRecording])
+
+  // ── File ops ───────────────────────────────────────────────────────────────
+  const { openFile, saveFile, saveAs } = useFileOps({ content, setContent })
 
   useEffect(() => {
     const handler = (e) => {
@@ -53,29 +97,59 @@ export default function App() {
     return () => window.removeEventListener('keydown', handler)
   }, [saveFile, openFile])
 
-  // Keep cursorRef in sync when user types manually
+  // Space shortcut
+  useEffect(() => {
+    const handler = (e) => {
+      if (e.code === 'Space' && e.target.tagName !== 'TEXTAREA' && apiKey) {
+        e.preventDefault()
+        toggleRecording(selectedDeviceId)
+      }
+    }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [toggleRecording, selectedDeviceId, apiKey])
+
   const handleEditorChange = (val) => {
     setContent(val)
     if (editorRef.current) cursorRef.current = editorRef.current.selectionStart
   }
 
+  const handleSaveKey = async (key) => {
+    await api.setConfig({ deepgramKey: key })
+    setApiKey(key)
+  }
+
+  const handleChangeKey = () => setApiKey('')
+
   const wordCount = content.trim() ? content.trim().split(/\s+/).length : 0
+
+  // ── Render ─────────────────────────────────────────────────────────────────
+  if (apiKey === null) return null // loading config
+
+  if (!apiKey) return <ApiKeySetup onSave={handleSaveKey} />
 
   return (
     <div className="app">
-      <Toolbar onOpen={openFile} onSave={saveFile} onSaveAs={saveAs} />
-      <Editor ref={editorRef} value={content} onChange={handleEditorChange} />
+      <Toolbar onOpen={openFile} onSave={saveFile} onSaveAs={saveAs} onChangeKey={handleChangeKey} />
+      <Editor
+        ref={editorRef}
+        value={content}
+        onChange={handleEditorChange}
+        interimText={interimText}
+        cursorPos={cursorRef.current}
+      />
       <StatusBar
         status={status}
-        modelStatus={modelStatus}
-        modelName={modelName}
+        modelStatus={apiKey ? 'ready' : 'loading'}
+        modelName="Deepgram nova-2"
         isRecording={isRecording}
-        onToggleRecording={toggleRecording}
+        onToggleRecording={() => toggleRecording(selectedDeviceId)}
         wordCount={wordCount}
-        downloadProgress={downloadProgress}
         devices={devices}
         selectedDeviceId={selectedDeviceId}
         onSelectDevice={setSelectedDeviceId}
+        language={language}
+        onChangeLanguage={setLanguage}
       />
     </div>
   )

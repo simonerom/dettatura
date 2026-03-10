@@ -1,15 +1,24 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('electronAPI', {
-  // File ops
-  openFile: ()     => ipcRenderer.invoke('file:open'),
-  saveFile: (args) => ipcRenderer.invoke('file:save', args),
-  saveAs:   (args) => ipcRenderer.invoke('file:saveAs', args),
   platform: process.platform,
 
-  // Whisper (runs in main process)
-  transcribe: (args) => ipcRenderer.invoke('whisper:transcribe', args),
-  onWhisperReady:    (cb) => ipcRenderer.on('whisper:ready',    () => cb()),
-  onWhisperProgress: (cb) => ipcRenderer.on('whisper:progress', (_, data) => cb(data)),
-  onWhisperError:    (cb) => ipcRenderer.on('whisper:error',    (_, msg)  => cb(msg)),
+  // Config
+  getConfig: ()      => ipcRenderer.invoke('config:get'),
+  setConfig: (data)  => ipcRenderer.invoke('config:set', data),
+
+  // File ops
+  openFile: ()       => ipcRenderer.invoke('file:open'),
+  saveFile: (args)   => ipcRenderer.invoke('file:save', args),
+  saveAs:   (args)   => ipcRenderer.invoke('file:saveAs', args),
+
+  // Deepgram
+  dgStart:  (args)   => ipcRenderer.invoke('deepgram:start', args),
+  dgStop:   ()       => ipcRenderer.invoke('deepgram:stop'),
+  dgSendAudio: (buf) => ipcRenderer.send('deepgram:audio', buf),
+
+  onDgReady:      (cb) => ipcRenderer.on('deepgram:ready',      ()        => cb()),
+  onDgTranscript: (cb) => ipcRenderer.on('deepgram:transcript', (_, data) => cb(data)),
+  onDgError:      (cb) => ipcRenderer.on('deepgram:error',      (_, msg)  => cb(msg)),
+  onDgClosed:     (cb) => ipcRenderer.on('deepgram:closed',     ()        => cb()),
 })

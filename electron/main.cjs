@@ -1,49 +1,65 @@
 const { app, BrowserWindow, ipcMain, dialog, session } = require('electron')
 const path = require('path')
-const fs = require('fs')
+const fs   = require('fs')
 
 const isDev = process.env.NODE_ENV === 'development'
-
-// ── Whisper in Node.js (main process) ────────────────────────────────────────
-// We use dynamic import because @xenova/transformers is ESM-only
-let transcriber = null
-let modelLoading = false
 let mainWin = null
 
-async function loadWhisper() {
-  if (transcriber || modelLoading) return
-  modelLoading = true
-  try {
-    const { pipeline, env } = await import('@xenova/transformers')
-    env.allowLocalModels = false
-    env.useBrowserCache = false
-    // Cache models in the app's user data directory
-    env.cacheDir = path.join(app.getPath('userData'), 'models')
+// ── API key persistence ───────────────────────────────────────────────────────
+const configPath = path.join(app.getPath('userData'), 'config.json')
 
-    transcriber = await pipeline(
-      'automatic-speech-recognition',
-      'Xenova/whisper-base',
-      {
-        quantized: true,
-        progress_callback: (info) => {
-          if (!mainWin) return
-          if (info.status === 'downloading') {
-            const pct = info.total > 0 ? Math.round((info.loaded / info.total) * 100) : 0
-            const mb    = (info.loaded / 1024 / 1024).toFixed(1)
-            const total = (info.total  / 1024 / 1024).toFixed(1)
-            mainWin.webContents.send('whisper:progress', { percent: pct, mb, total, file: info.file })
-          } else if (info.status === 'done') {
-            mainWin.webContents.send('whisper:progress', { percent: 100, file: info.file })
-          }
-        },
-      }
-    )
-    mainWin?.webContents.send('whisper:ready')
-  } catch (err) {
-    console.error('[Whisper] load error:', err)
-    mainWin?.webContents.send('whisper:error', String(err))
-  }
-  modelLoading = false
+function readConfig() {
+  try { return JSON.parse(fs.readFileSync(configPath, 'utf-8')) } catch { return {} }
+}
+function writeConfig(data) {
+  fs.writeFileSync(configPath, JSON.stringify(data, null, 2), 'utf-8')
+}
+
+// ── Deepgram streaming session ────────────────────────────────────────────────
+let dgConnection = null
+
+async function startDeepgram(apiKey, language) {
+  const { createClient, LiveTranscriptionEvents } = await import('@deepgram/sdk')
+  const dg = createClient(apiKey)
+
+  const conn = dg.listen.live({
+    model:           'nova-2',
+    language:        language || 'multi', // auto multi-language
+    smart_format:    true,
+    interim_results: true,
+    punctuate:       true,
+    encoding:        'linear16',
+    sample_rate:     16000,
+    channels:        1,
+  })
+
+  conn.on(LiveTranscriptionEvents.Open, () => {
+    mainWin?.webContents.send('deepgram:ready')
+  })
+
+  conn.on(LiveTranscriptionEvents.Transcript, (data) => {
+    const alt = data.channel?.alternatives?.[0]
+    if (!alt) return
+    const text     = alt.transcript
+    const isFinal  = data.is_final
+    const speech   = data.speech_final
+    if (text) {
+      mainWin?.webContents.send('deepgram:transcript', { text, isFinal, speechFinal: speech })
+    }
+  })
+
+  conn.on(LiveTranscriptionEvents.Error, (err) => {
+    console.error('[Deepgram]', err)
+    mainWin?.webContents.send('deepgram:error', String(err))
+  })
+
+  conn.on(LiveTranscriptionEvents.Close, () => {
+    mainWin?.webContents.send('deepgram:closed')
+    dgConnection = null
+  })
+
+  dgConnection = conn
+  return conn
 }
 
 // ── Window ────────────────────────────────────────────────────────────────────
@@ -75,9 +91,6 @@ function createWindow() {
   } else {
     win.loadFile(path.join(__dirname, '../dist/index.html'))
   }
-
-  // Start loading model as soon as window is ready
-  win.webContents.once('did-finish-load', () => loadWhisper())
 }
 
 app.whenReady().then(() => {
@@ -91,20 +104,35 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
-// ── IPC: transcription ────────────────────────────────────────────────────────
-ipcMain.handle('whisper:transcribe', async (_, { samples, sampleRate }) => {
-  if (!transcriber) return { error: 'Model not loaded' }
+// ── IPC: config ───────────────────────────────────────────────────────────────
+ipcMain.handle('config:get', () => readConfig())
+ipcMain.handle('config:set', (_, data) => { writeConfig({ ...readConfig(), ...data }); return true })
+
+// ── IPC: Deepgram ─────────────────────────────────────────────────────────────
+ipcMain.handle('deepgram:start', async (_, { apiKey, language }) => {
   try {
-    // samples is a plain Array (serialized from Float32Array over IPC)
-    const float32 = new Float32Array(samples)
-    const result = await transcriber(float32, {
-      return_timestamps: false,
-      sampling_rate: sampleRate,
-    })
-    return { text: result.text.trim() }
+    if (dgConnection) {
+      try { dgConnection.finish() } catch {}
+      dgConnection = null
+    }
+    await startDeepgram(apiKey, language)
+    return { ok: true }
   } catch (err) {
-    console.error('[Whisper] transcribe error:', err)
     return { error: String(err) }
+  }
+})
+
+ipcMain.handle('deepgram:stop', () => {
+  if (dgConnection) {
+    try { dgConnection.finish() } catch {}
+    dgConnection = null
+  }
+})
+
+// Renderer sends raw PCM chunks here
+ipcMain.on('deepgram:audio', (_, buffer) => {
+  if (dgConnection) {
+    try { dgConnection.send(buffer) } catch (e) { console.error('[audio send]', e) }
   }
 })
 
@@ -115,8 +143,7 @@ ipcMain.handle('file:open', async () => {
     properties: ['openFile'],
   })
   if (canceled || !filePaths.length) return null
-  const content = fs.readFileSync(filePaths[0], 'utf-8')
-  return { path: filePaths[0], content }
+  return { path: filePaths[0], content: fs.readFileSync(filePaths[0], 'utf-8') }
 })
 
 ipcMain.handle('file:save', async (_, { filePath, content }) => {
