@@ -99,6 +99,23 @@
 .editor::placeholder { color: var(--fg-dim); font-style: italic; }
 .editor::selection   { background: var(--accent-soft); }
 
+/* Overlay div that mirrors the textarea to show interim text */
+.editor-overlay {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  pointer-events: none;
+  color: transparent;
+  white-space: pre-wrap;
+  overflow: hidden;
+  word-break: break-word;
+}
+.editor-wrap { position: relative; }
+
+.interim {
+  color: var(--fg-dim);
+  font-style: italic;
+}
+
 /* ── Status bar ────────────────────────────────────────────────────────────── */
 .statusbar {
   display: flex;
