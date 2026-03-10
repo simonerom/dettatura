@@ -13,7 +13,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   saveAs:   (args)   => ipcRenderer.invoke('file:saveAs', args),
 
   // Deepgram
-  dgStart:  (args)   => ipcRenderer.invoke('deepgram:start', args),
+  dgStart:  (lang)   => ipcRenderer.invoke('deepgram:start', { language: lang }),
   dgStop:   ()       => ipcRenderer.invoke('deepgram:stop'),
   dgSendAudio: (buf) => ipcRenderer.send('deepgram:audio', buf),
 

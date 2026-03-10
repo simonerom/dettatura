@@ -53,15 +53,11 @@ export default function useDeepgram({ onFinal, onInterim, apiKey, language }) {
 
   // ── Start ─────────────────────────────────────────────────────────────────
   const startRecording = useCallback(async (deviceId) => {
-    const key = apiKeyRef.current
-    const lang = languageRef.current
-    if (!key) { setStatus('No API key — click ⚙ to set your Deepgram key'); return }
-
     setStatus('Connecting…')
     setDgReady(false)
 
-    // 1. Open Deepgram WebSocket
-    const res = await api.dgStart({ apiKey: key, language: lang || 'multi' })
+    // 1. Open Deepgram WebSocket — key is read from disk by main process
+    const res = await api.dgStart(languageRef.current || 'multi')
     if (res.error) { setStatus(`Error: ${res.error}`); return }
 
     // 2. Open microphone

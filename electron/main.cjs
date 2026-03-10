@@ -110,13 +110,16 @@ ipcMain.handle('config:get', () => readConfig())
 ipcMain.handle('config:set', (_, data) => { writeConfig({ ...readConfig(), ...data }); return true })
 
 // ── IPC: Deepgram ─────────────────────────────────────────────────────────────
-ipcMain.handle('deepgram:start', async (_, { apiKey, language }) => {
+ipcMain.handle('deepgram:start', async (_, { language }) => {
+  // Always read key from disk — never trust renderer to pass secrets
+  const key = readConfig().deepgramKey
+  if (!key) return { error: 'No API key saved. Click "⚙ API Key" to add one.' }
   try {
     if (dgConnection) {
       try { dgConnection.close() } catch {}
       dgConnection = null
     }
-    await startDeepgram(apiKey, language)
+    await startDeepgram(key, language)
     return { ok: true }
   } catch (err) {
     return { error: String(err) }
