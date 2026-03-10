@@ -1,16 +1,28 @@
 import { useState } from 'react'
 
-export default function ApiKeySetup({ onSave, existingGroqKey }) {
-  const [gladiaKey, setGladiaKey] = useState('')
-  const [groqKey, setGroqKey]     = useState(existingGroqKey || '')
+function truncate(key) {
+  if (!key || key.length < 8) return ''
+  return key.slice(0, 4) + '••••••••' + key.slice(-4)
+}
+
+export default function ApiKeySetup({ onSave, existingGladiaKey, existingGroqKey, onCancel }) {
+  // If key already exists, start with a sentinel so we know "unchanged"
+  const [gladiaKey, setGladiaKey] = useState(existingGladiaKey ? '••••' : '')
+  const [groqKey,   setGroqKey]   = useState(existingGroqKey   ? '••••' : '')
   const [error, setError]         = useState('')
 
+  // True if the field still holds the unchanged sentinel value
+  const gladiaUnchanged = gladiaKey === '••••' && !!existingGladiaKey
+  const groqUnchanged   = groqKey   === '••••' && !!existingGroqKey
+
   function handleSave() {
-    if (gladiaKey.trim().length < 10) {
+    const resolvedGladia = gladiaUnchanged ? existingGladiaKey : gladiaKey.trim()
+    const resolvedGroq   = groqUnchanged   ? existingGroqKey   : groqKey.trim()
+    if (resolvedGladia.length < 10) {
       setError('Please enter a valid Gladia API key')
       return
     }
-    onSave({ gladiaKey: gladiaKey.trim(), groqKey: groqKey.trim() })
+    onSave({ gladiaKey: resolvedGladia, groqKey: resolvedGroq })
   }
 
   return (
@@ -25,15 +37,21 @@ export default function ApiKeySetup({ onSave, existingGroqKey }) {
             app.gladia.io
           </span>
         </p>
-        <input
-          className="setup-input"
-          type="password"
-          placeholder="Gladia API key (required)…"
-          value={gladiaKey}
-          onChange={e => { setGladiaKey(e.target.value); setError('') }}
-          onKeyDown={e => e.key === 'Enter' && handleSave()}
-          autoFocus
-        />
+        <div className="setup-input-wrap">
+          <input
+            className="setup-input"
+            type={gladiaUnchanged ? 'text' : 'password'}
+            placeholder="Gladia API key (required)…"
+            value={gladiaUnchanged ? truncate(existingGladiaKey) : gladiaKey}
+            onChange={e => { setGladiaKey(e.target.value); setError('') }}
+            onFocus={() => { if (gladiaUnchanged) setGladiaKey('') }}
+            onKeyDown={e => e.key === 'Enter' && handleSave()}
+            autoFocus
+          />
+          {existingGladiaKey && gladiaUnchanged && (
+            <span className="setup-input-badge">saved</span>
+          )}
+        </div>
 
         <p className="setup-desc" style={{ marginTop: '20px' }}>
           <strong>Groq</strong> — optional AI correction of transcription errors.<br />
@@ -42,20 +60,36 @@ export default function ApiKeySetup({ onSave, existingGroqKey }) {
             console.groq.com
           </span>
         </p>
-        <input
-          className="setup-input"
-          type="password"
-          placeholder="Groq API key (optional)…"
-          value={groqKey}
-          onChange={e => setGroqKey(e.target.value)}
-          onKeyDown={e => e.key === 'Enter' && handleSave()}
-        />
+        <div className="setup-input-wrap">
+          <input
+            className="setup-input"
+            type={groqUnchanged ? 'text' : 'password'}
+            placeholder="Groq API key (optional)…"
+            value={groqUnchanged ? truncate(existingGroqKey) : groqKey}
+            onChange={e => setGroqKey(e.target.value)}
+            onFocus={() => { if (groqUnchanged) setGroqKey('') }}
+            onKeyDown={e => e.key === 'Enter' && handleSave()}
+          />
+          {existingGroqKey && groqUnchanged && (
+            <span className="setup-input-badge">saved</span>
+          )}
+        </div>
 
         {error && <p className="setup-error">{error}</p>}
-        <button className="setup-btn" onClick={handleSave} disabled={!gladiaKey.trim()}
-          style={{ marginTop: '24px' }}>
-          Save &amp; Continue
-        </button>
+        <div style={{ display: 'flex', gap: '10px', marginTop: '24px' }}>
+          <button
+            className="setup-btn"
+            onClick={handleSave}
+            disabled={!gladiaUnchanged && gladiaKey.trim().length < 10}
+          >
+            Save &amp; Continue
+          </button>
+          {onCancel && (
+            <button className="setup-btn setup-btn--cancel" onClick={onCancel}>
+              Cancel
+            </button>
+          )}
+        </div>
       </div>
     </div>
   )

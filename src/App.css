@@ -422,6 +422,28 @@
 }
 .setup-btn:hover:not(:disabled) { background: #333; }
 .setup-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.setup-btn--cancel {
+  background: transparent;
+  color: var(--fg-dim);
+  border: 1px solid var(--border);
+}
+.setup-btn--cancel:hover { background: var(--bg-dark); }
+
+.setup-input-wrap { position: relative; }
+.setup-input-badge {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #5a8a5a;
+  background: #e8f5e8;
+  border-radius: 3px;
+  padding: 2px 5px;
+}
 
 /* ── Editor overlay for interim text ──────────────────────────────────────── */
 .editor-overlay {

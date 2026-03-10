@@ -14,6 +14,7 @@ export default function App() {
   const [interimText, setInterimText] = useState('')
   const [apiKey, setApiKey]         = useState(null)   // null = not loaded yet
   const [groqKey, setGroqKey]       = useState('')
+  const [showSettings, setShowSettings] = useState(false)
   const [aiCorrect, setAiCorrect]   = useState(true)
   const [language, setLanguage]     = useState('multi')
   const [devices, setDevices]       = useState([])
@@ -123,16 +124,24 @@ export default function App() {
     await api.setConfig({ deepgramKey: gladiaKey, groqKey: gk })
     setApiKey(gladiaKey)
     setGroqKey(gk)
+    setShowSettings(false)
   }
 
-  const handleChangeKey = () => setApiKey('')
+  const handleChangeKey = () => setShowSettings(true)
 
   const wordCount = content.trim() ? content.trim().split(/\s+/).length : 0
 
   // ── Render ─────────────────────────────────────────────────────────────────
   if (apiKey === null) return null // loading config
 
-  if (!apiKey) return <ApiKeySetup onSave={handleSaveKey} existingGroqKey={groqKey} />
+  if (!apiKey || showSettings) return (
+    <ApiKeySetup
+      onSave={handleSaveKey}
+      existingGladiaKey={apiKey || ''}
+      existingGroqKey={groqKey}
+      onCancel={apiKey ? () => setShowSettings(false) : null}
+    />
+  )
 
   return (
     <div className="app">
