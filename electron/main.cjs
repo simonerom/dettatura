@@ -6,13 +6,18 @@ const isDev = process.env.NODE_ENV === 'development'
 let mainWin = null
 
 // ── API key persistence ───────────────────────────────────────────────────────
-const configPath = path.join(app.getPath('userData'), 'config.json')
+// Use app.getPath lazily so it works in both dev (Electron) and prod
+function getConfigPath() {
+  return path.join(app.getPath('userData'), 'config.json')
+}
 
 function readConfig() {
-  try { return JSON.parse(fs.readFileSync(configPath, 'utf-8')) } catch { return {} }
+  try { return JSON.parse(fs.readFileSync(getConfigPath(), 'utf-8')) } catch { return {} }
 }
 function writeConfig(data) {
-  fs.writeFileSync(configPath, JSON.stringify(data, null, 2), 'utf-8')
+  const p = getConfigPath()
+  fs.mkdirSync(path.dirname(p), { recursive: true })
+  fs.writeFileSync(p, JSON.stringify(data, null, 2), 'utf-8')
 }
 
 // ── Deepgram streaming session ────────────────────────────────────────────────
@@ -111,8 +116,11 @@ ipcMain.handle('config:set', (_, data) => { writeConfig({ ...readConfig(), ...da
 
 // ── IPC: Deepgram ─────────────────────────────────────────────────────────────
 ipcMain.handle('deepgram:start', async (_, { language }) => {
-  // Always read key from disk — never trust renderer to pass secrets
-  const key = readConfig().deepgramKey
+  const configPath = getConfigPath()
+  const cfg = readConfig()
+  const key = cfg.deepgramKey
+  console.log('[deepgram:start] config path:', configPath)
+  console.log('[deepgram:start] key:', key ? key.slice(0, 8) + '…' : 'MISSING')
   if (!key) return { error: 'No API key saved. Click "⚙ API Key" to add one.' }
   try {
     if (dgConnection) {
