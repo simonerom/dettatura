@@ -33,11 +33,7 @@ async function startGladia(apiKey, language) {
     sample_rate: 16000,
     bit_depth: 16,
     channels: 1,
-    language_behaviour: language && language !== 'multi' ? 'manual' : 'automatic multiple languages',
-    language: language && language !== 'multi' ? language : undefined,
-    transcription_hint: '',
-    endpointing: 200,
-    frames_format: 'bytes',
+    ...(language && language !== 'multi' ? { language } : {}),
   })
 
   const wsUrl = await new Promise((resolve, reject) => {
@@ -71,7 +67,7 @@ async function startGladia(apiKey, language) {
 
   // Step 2: connect to the WebSocket URL
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(wsUrl, { headers: { 'X-Gladia-Key': apiKey } })
+    const ws = new WebSocket(wsUrl)
 
     ws.on('open', () => {
       dgConnection = ws
