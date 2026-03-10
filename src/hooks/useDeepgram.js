@@ -14,10 +14,14 @@ export default function useDeepgram({ onFinal, onInterim, apiKey, language }) {
   const isRecordingRef  = useRef(false)
   const interimRef      = useRef('')
   // Always-fresh refs so callbacks don't capture stale values
-  const apiKeyRef       = useRef(apiKey)
-  const languageRef     = useRef(language)
-  useEffect(() => { apiKeyRef.current = apiKey },   [apiKey])
+  const apiKeyRef    = useRef(apiKey)
+  const languageRef  = useRef(language)
+  const onFinalRef   = useRef(onFinal)
+  const onInterimRef = useRef(onInterim)
+  useEffect(() => { apiKeyRef.current = apiKey },     [apiKey])
   useEffect(() => { languageRef.current = language }, [language])
+  useEffect(() => { onFinalRef.current = onFinal },   [onFinal])
+  useEffect(() => { onInterimRef.current = onInterim }, [onInterim])
 
   // ── Listen to Deepgram events from main process ───────────────────────────
   useEffect(() => {
@@ -26,16 +30,15 @@ export default function useDeepgram({ onFinal, onInterim, apiKey, language }) {
       setStatus('Listening… speak now')
     })
 
-    api.onDgTranscript(({ text, isFinal, speechFinal }) => {
+    api.onDgTranscript(({ text, isFinal }) => {
       if (!text) return
       if (isFinal) {
-        // Replace interim with final
-        if (interimRef.current) onInterim('')
+        if (interimRef.current) onInterimRef.current('')
         interimRef.current = ''
-        onFinal(text)
+        onFinalRef.current(text)
       } else {
         interimRef.current = text
-        onInterim(text)
+        onInterimRef.current(text)
       }
     })
 

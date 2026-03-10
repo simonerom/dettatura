@@ -78,11 +78,12 @@ async function startGladia(apiKey, language) {
     ws.on('message', (raw) => {
       try {
         const data = JSON.parse(raw.toString())
-        // Gladia v2 format
-        const utterance = data?.data?.utterance
-        if (!utterance) return
-        const text    = utterance.text?.trim()
-        const isFinal = data.type === 'transcript' && utterance.is_final
+        console.log('[Gladia msg]', data.type, JSON.stringify(data).slice(0, 200))
+        if (data.type !== 'transcript') return
+        // Gladia v2: data.data.transcription.text + data.data.is_final
+        const transcription = data?.data?.transcription ?? data?.data
+        const text    = (transcription?.text ?? transcription?.transcript ?? '').trim()
+        const isFinal = data?.data?.is_final ?? false
         if (text) {
           mainWin?.webContents.send('deepgram:transcript', { text, isFinal })
         }
