@@ -38,7 +38,7 @@ export default function StatusBar({
             <option key={l.value} value={l.value}>{l.label}</option>
           ))}
         </select>
-        <span className="model-tag">{modelName}</span>
+        <span className="model-tag">Gladia</span>
         <span className="word-count">{wordCount} {wordCount === 1 ? 'word' : 'words'}</span>
       </div>
     </div>

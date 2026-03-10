@@ -16,10 +16,10 @@ export default function ApiKeySetup({ onSave }) {
   return (
     <div className="setup-overlay">
       <div className="setup-card">
-        <h2 className="setup-title">Deepgram API Key</h2>
+        <h2 className="setup-title">Gladia API Key</h2>
         <p className="setup-desc">
-          Dettatura uses <strong>Deepgram</strong> for real-time transcription.<br />
-          Create a free account at <span className="setup-link" onClick={() => window.electronAPI?.openExternal?.('https://console.deepgram.com')}>console.deepgram.com</span> — 200 hours/month free.
+          Dettatura uses <strong>Gladia</strong> for real-time transcription.<br />
+          Create a free account at <span className="setup-link" onClick={() => window.electronAPI?.openExternal?.('https://app.gladia.io')}>app.gladia.io</span> — free tier available.
         </p>
         <input
           className="setup-input"

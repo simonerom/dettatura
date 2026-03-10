@@ -23,14 +23,55 @@ function writeConfig(data) {
 // ── Deepgram streaming session ────────────────────────────────────────────────
 let dgConnection = null
 
-async function startDeepgram(apiKey, language) {
+async function startGladia(apiKey, language) {
+  const https = require('https')
   const { WebSocket } = require('ws')
 
-  const lang = (language && language !== 'multi') ? `&language=${language}` : ''
-  const url = `wss://api.deepgram.com/v1/listen?model=nova-2&encoding=linear16&sample_rate=16000&channels=1&interim_results=true&smart_format=true&punctuate=true${lang}`
+  // Step 1: init session via REST
+  const initBody = JSON.stringify({
+    encoding: 'wav/pcm',
+    sample_rate: 16000,
+    bit_depth: 16,
+    channels: 1,
+    language_behaviour: language && language !== 'multi' ? 'manual' : 'automatic multiple languages',
+    language: language && language !== 'multi' ? language : undefined,
+    transcription_hint: '',
+    endpointing: 200,
+    frames_format: 'bytes',
+  })
 
+  const wsUrl = await new Promise((resolve, reject) => {
+    const req = https.request({
+      hostname: 'api.gladia.io',
+      path: '/v2/live',
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Gladia-Key': apiKey,
+      },
+    }, (res) => {
+      let body = ''
+      res.on('data', d => body += d)
+      res.on('end', () => {
+        if (res.statusCode !== 201 && res.statusCode !== 200) {
+          return reject(new Error(`Gladia init failed: ${res.statusCode} ${body}`))
+        }
+        try {
+          const json = JSON.parse(body)
+          resolve(json.url)
+        } catch {
+          reject(new Error('Invalid Gladia response: ' + body))
+        }
+      })
+    })
+    req.on('error', reject)
+    req.write(initBody)
+    req.end()
+  })
+
+  // Step 2: connect to the WebSocket URL
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(url, { headers: { Authorization: `Token ${apiKey}` } })
+    const ws = new WebSocket(wsUrl, { headers: { 'X-Gladia-Key': apiKey } })
 
     ws.on('open', () => {
       dgConnection = ws
@@ -41,10 +82,11 @@ async function startDeepgram(apiKey, language) {
     ws.on('message', (raw) => {
       try {
         const data = JSON.parse(raw.toString())
-        const alt = data?.channel?.alternatives?.[0]
-        if (!alt) return
-        const text    = alt.transcript
-        const isFinal = data.is_final
+        // Gladia v2 format
+        const utterance = data?.data?.utterance
+        if (!utterance) return
+        const text    = utterance.text?.trim()
+        const isFinal = data.type === 'transcript' && utterance.is_final
         if (text) {
           mainWin?.webContents.send('deepgram:transcript', { text, isFinal })
         }
@@ -52,20 +94,19 @@ async function startDeepgram(apiKey, language) {
     })
 
     ws.on('error', (err) => {
-      console.error('[Deepgram WS error]', err.message)
+      console.error('[Gladia WS error]', err.message)
       mainWin?.webContents.send('deepgram:error', err.message)
       dgConnection = null
       reject(err)
     })
 
     ws.on('close', (code, reason) => {
-      console.log('[Deepgram WS close]', code, reason.toString())
+      console.log('[Gladia WS close]', code, reason.toString())
       mainWin?.webContents.send('deepgram:closed')
       dgConnection = null
     })
 
-    // Reject if no open within 5s
-    setTimeout(() => { if (!dgConnection) reject(new Error('Connection timeout')) }, 5000)
+    setTimeout(() => { if (!dgConnection) reject(new Error('Connection timeout')) }, 8000)
   })
 }
 
@@ -133,7 +174,7 @@ ipcMain.handle('deepgram:start', async (_, { language }) => {
       try { dgConnection.close() } catch {}
       dgConnection = null
     }
-    await startDeepgram(key, language)
+    await startGladia(key, language)
     return { ok: true }
   } catch (err) {
     return { error: String(err) }
