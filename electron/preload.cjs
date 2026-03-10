@@ -1,6 +1,5 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
-// Helper: replace any existing listener for a channel (prevents duplicates from StrictMode)
 function on(channel, cb) {
   ipcRenderer.removeAllListeners(channel)
   ipcRenderer.on(channel, cb)
@@ -10,8 +9,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   platform: process.platform,
 
   // Config
-  getConfig: ()      => ipcRenderer.invoke('config:get'),
-  setConfig: (data)  => ipcRenderer.invoke('config:set', data),
+  getConfig:    ()      => ipcRenderer.invoke('config:get'),
+  setConfig:    (data)  => ipcRenderer.invoke('config:set', data),
+  testGroqKey:  (key)   => ipcRenderer.invoke('groq:test', key),
+  groqImprove:  (text)  => ipcRenderer.invoke('groq:improve', text),
 
   // File ops
   openFile: ()       => ipcRenderer.invoke('file:open'),
@@ -27,4 +28,5 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onDgTranscript: (cb) => on('deepgram:transcript', (_, data) => cb(data)),
   onDgError:      (cb) => on('deepgram:error',      (_, msg)  => cb(msg)),
   onDgClosed:     (cb) => on('deepgram:closed',     ()        => cb()),
+  onGroqError:    (cb) => on('groq:error',          (_, code) => cb(code)),
 })

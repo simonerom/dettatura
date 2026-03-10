@@ -33,7 +33,7 @@ export default function useDeepgram({ onFinal, onInterim, apiKey, language }) {
     api.onDgTranscript(({ text, isFinal }) => {
       if (!text) return
       if (isFinal) {
-        if (interimRef.current) onInterimRef.current('')
+        onInterimRef.current('')
         interimRef.current = ''
         onFinalRef.current(text)
       } else {

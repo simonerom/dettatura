@@ -16,25 +16,29 @@ const LANGUAGES = [
 ]
 
 export default function StatusBar({
-  status, modelStatus, isRecording, onToggleRecording, wordCount,
+  status, isRecording, onToggleRecording, wordCount,
   devices, selectedDeviceId, onSelectDevice,
   language, onChangeLanguage,
-  aiCorrect, hasGroqKey, onToggleAiCorrect,
+  hasGroqKey, groqKeyInvalid, improving, onImprove,
 }) {
   return (
     <div className="statusbar">
-      <MicButton isRecording={isRecording} onClick={onToggleRecording} disabled={modelStatus !== 'ready'} />
+      <MicButton isRecording={isRecording} onClick={onToggleRecording} />
       <MicSelect devices={devices} selectedDeviceId={selectedDeviceId} onSelect={onSelectDevice} disabled={isRecording} />
       <Waveform active={isRecording} />
       <span className="status-text">{status}</span>
       <div className="statusbar-right">
+        {groqKeyInvalid && (
+          <span className="groq-error-tag" title="Groq API key is invalid — open settings to fix it">⚠ Groq key invalid</span>
+        )}
         {hasGroqKey && (
           <button
-            className={`ai-toggle ${aiCorrect ? 'ai-toggle--on' : ''}`}
-            onClick={onToggleAiCorrect}
-            title={aiCorrect ? 'AI correction ON — click to disable' : 'AI correction OFF — click to enable'}
+            className={`ai-toggle ${improving ? 'ai-toggle--on' : ''}`}
+            onClick={onImprove}
+            disabled={improving || isRecording}
+            title="Improve text with AI"
           >
-            ✦ AI
+            {improving ? '✦ improving…' : '✦ Improve'}
           </button>
         )}
         <select

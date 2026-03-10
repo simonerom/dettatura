@@ -335,6 +335,18 @@
 }
 .ai-toggle:hover { opacity: 0.8; }
 
+/* ── Groq error tag ────────────────────────────────────────────────────────── */
+.groq-error-tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 3px 7px;
+  cursor: default;
+}
+
 /* ── Toolbar dim button ────────────────────────────────────────────────────── */
 .btn--dim {
   opacity: 0.5;
@@ -444,6 +456,9 @@
   border-radius: 3px;
   padding: 2px 5px;
 }
+.setup-input-badge--ok      { color: #5a8a5a; background: #e8f5e8; }
+.setup-input-badge--error   { color: #c0392b; background: rgba(192,57,43,0.1); }
+.setup-input-badge--testing { color: var(--fg-dim); background: var(--bg-dark); }
 
 /* ── Editor overlay for interim text ──────────────────────────────────────── */
 .editor-overlay {

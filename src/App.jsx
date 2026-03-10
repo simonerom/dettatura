@@ -15,20 +15,32 @@ export default function App() {
   const [apiKey, setApiKey]         = useState(null)   // null = not loaded yet
   const [groqKey, setGroqKey]       = useState('')
   const [showSettings, setShowSettings] = useState(false)
-  const [aiCorrect, setAiCorrect]   = useState(true)
+  const [groqKeyInvalid, setGroqKeyInvalid] = useState(false)
+  const [improving, setImproving]   = useState(false)
   const [language, setLanguage]     = useState('multi')
   const [devices, setDevices]       = useState([])
   const [selectedDeviceId, setSelectedDeviceId] = useState(null)
 
   const editorRef    = useRef(null)
   const cursorRef    = useRef(0)
-  const interimStartRef = useRef(null) // where interim text begins in content
+  const interimStartRef = useRef(null)
 
   // ── Load config ────────────────────────────────────────────────────────────
   useEffect(() => {
-    api.getConfig().then(cfg => {
+    api.getConfig().then(async cfg => {
       setApiKey(cfg.deepgramKey || '')
       setGroqKey(cfg.groqKey || '')
+      if (cfg.groqKey) {
+        const res = await api.testGroqKey(cfg.groqKey)
+        if (!res.ok) setGroqKeyInvalid(true)
+      }
+    })
+  }, [])
+
+  // ── Groq error (from IPC) ──────────────────────────────────────────────────
+  useEffect(() => {
+    api.onGroqError((code) => {
+      if (code === 'invalid_key') setGroqKeyInvalid(true)
     })
   }, [])
 
@@ -51,7 +63,7 @@ export default function App() {
   const { isRecording, status, toggleRecording } = useDeepgram({
     apiKey,
     language,
-    onFinal:  insertFinalText,
+    onFinal:   insertFinalText,
     onInterim: handleInterim,
   })
 
@@ -91,6 +103,18 @@ export default function App() {
     }
   }, [isRecording])
 
+  // ── Groq improve ───────────────────────────────────────────────────────────
+  async function handleImprove() {
+    if (!content.trim() || improving) return
+    setImproving(true)
+    const res = await api.groqImprove(content)
+    setImproving(false)
+    if (res.ok) {
+      setContent(res.text)
+      cursorRef.current = res.text.length
+    }
+  }
+
   // ── File ops ───────────────────────────────────────────────────────────────
   const { openFile, saveFile, saveAs } = useFileOps({ content, setContent })
 
@@ -124,19 +148,18 @@ export default function App() {
     await api.setConfig({ deepgramKey: gladiaKey, groqKey: gk })
     setApiKey(gladiaKey)
     setGroqKey(gk)
+    setGroqKeyInvalid(false)
     setShowSettings(false)
   }
-
-  const handleChangeKey = () => setShowSettings(true)
 
   const wordCount = content.trim() ? content.trim().split(/\s+/).length : 0
 
   // ── Render ─────────────────────────────────────────────────────────────────
-  if (apiKey === null) return null // loading config
+  if (apiKey === null) return null
 
   if (!apiKey || showSettings) return (
     <ApiKeySetup
-      key={showSettings ? 'open' : 'init'}
+      key={apiKey || 'setup'}
       onSave={handleSaveKey}
       existingGladiaKey={apiKey || ''}
       existingGroqKey={groqKey}
@@ -146,7 +169,7 @@ export default function App() {
 
   return (
     <div className="app">
-      <Toolbar onOpen={openFile} onSave={saveFile} onSaveAs={saveAs} onChangeKey={handleChangeKey} />
+      <Toolbar onOpen={openFile} onSave={saveFile} onSaveAs={saveAs} onChangeKey={() => setShowSettings(true)} />
       <Editor
         ref={editorRef}
         value={content}
@@ -156,8 +179,6 @@ export default function App() {
       />
       <StatusBar
         status={status}
-        modelStatus={apiKey ? 'ready' : 'loading'}
-        modelName="Deepgram nova-2"
         isRecording={isRecording}
         onToggleRecording={() => toggleRecording(selectedDeviceId)}
         wordCount={wordCount}
@@ -165,14 +186,11 @@ export default function App() {
         selectedDeviceId={selectedDeviceId}
         onSelectDevice={setSelectedDeviceId}
         language={language}
-        aiCorrect={aiCorrect}
-        hasGroqKey={!!groqKey}
-        onToggleAiCorrect={() => {
-          const next = !aiCorrect
-          setAiCorrect(next)
-          api.setConfig({ aiCorrect: next })
-        }}
         onChangeLanguage={setLanguage}
+        hasGroqKey={!!groqKey && !groqKeyInvalid}
+        groqKeyInvalid={groqKeyInvalid}
+        improving={improving}
+        onImprove={handleImprove}
       />
     </div>
   )

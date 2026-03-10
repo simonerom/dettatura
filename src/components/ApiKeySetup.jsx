@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
 
 function truncate(key) {
   if (!key || key.length < 8) return ''
@@ -6,23 +6,55 @@ function truncate(key) {
 }
 
 export default function ApiKeySetup({ onSave, existingGladiaKey, existingGroqKey, onCancel }) {
-  // If key already exists, start with a sentinel so we know "unchanged"
   const [gladiaKey, setGladiaKey] = useState(existingGladiaKey ? '••••' : '')
   const [groqKey,   setGroqKey]   = useState(existingGroqKey   ? '••••' : '')
   const [error, setError]         = useState('')
+  const [groqStatus, setGroqStatus] = useState(null) // null | 'testing' | 'ok' | 'error'
+  const [groqError,  setGroqError]  = useState('')
+  const debounceRef = useRef(null)
 
-  // True if the field still holds the unchanged sentinel value
   const gladiaUnchanged = gladiaKey === '••••' && !!existingGladiaKey
   const groqUnchanged   = groqKey   === '••••' && !!existingGroqKey
 
-  function handleSave() {
+  // Test Groq key with debounce when user types a new one
+  useEffect(() => {
+    if (groqUnchanged || !groqKey.trim()) {
+      setGroqStatus(null)
+      return
+    }
+    if (groqKey.trim().length < 10) return
+
+    clearTimeout(debounceRef.current)
+    setGroqStatus('testing')
+    debounceRef.current = setTimeout(async () => {
+      const res = await window.electronAPI.testGroqKey(groqKey.trim())
+      setGroqStatus(res.ok ? 'ok' : 'error')
+      setGroqError(res.ok ? '' : res.error)
+    }, 800)
+
+    return () => clearTimeout(debounceRef.current)
+  }, [groqKey, groqUnchanged])
+
+  async function handleSave() {
     const resolvedGladia = gladiaUnchanged ? existingGladiaKey : gladiaKey.trim()
     const resolvedGroq   = groqUnchanged   ? existingGroqKey   : groqKey.trim()
     if (resolvedGladia.length < 10) {
       setError('Please enter a valid Gladia API key')
       return
     }
+    if (resolvedGroq && groqStatus === 'error') {
+      setError('Groq API key is invalid — fix it or leave it empty')
+      return
+    }
     onSave({ gladiaKey: resolvedGladia, groqKey: resolvedGroq })
+  }
+
+  const groqBadge = () => {
+    if (groqUnchanged)         return <span className="setup-input-badge">saved</span>
+    if (groqStatus === 'testing') return <span className="setup-input-badge setup-input-badge--testing">checking…</span>
+    if (groqStatus === 'ok')   return <span className="setup-input-badge setup-input-badge--ok">✓ valid</span>
+    if (groqStatus === 'error') return <span className="setup-input-badge setup-input-badge--error">✗ invalid</span>
+    return null
   }
 
   return (
@@ -45,8 +77,6 @@ export default function ApiKeySetup({ onSave, existingGladiaKey, existingGroqKey
             value={gladiaUnchanged ? truncate(existingGladiaKey) : gladiaKey}
             onChange={e => { setGladiaKey(e.target.value); setError('') }}
             onFocus={() => { if (gladiaUnchanged) setGladiaKey('') }}
-            onKeyDown={e => e.key === 'Enter' && handleSave()}
-            autoFocus
           />
           {existingGladiaKey && gladiaUnchanged && (
             <span className="setup-input-badge">saved</span>
@@ -66,14 +96,15 @@ export default function ApiKeySetup({ onSave, existingGladiaKey, existingGroqKey
             type={groqUnchanged ? 'text' : 'password'}
             placeholder="Groq API key (optional)…"
             value={groqUnchanged ? truncate(existingGroqKey) : groqKey}
-            onChange={e => setGroqKey(e.target.value)}
+            onChange={e => { setGroqKey(e.target.value); setGroqStatus(null) }}
             onFocus={() => { if (groqUnchanged) setGroqKey('') }}
             onKeyDown={e => e.key === 'Enter' && handleSave()}
           />
-          {existingGroqKey && groqUnchanged && (
-            <span className="setup-input-badge">saved</span>
-          )}
+          {groqBadge()}
         </div>
+        {groqStatus === 'error' && groqError && (
+          <p className="setup-error">{groqError}</p>
+        )}
 
         {error && <p className="setup-error">{error}</p>}
         <div style={{ display: 'flex', gap: '10px', marginTop: '24px' }}>

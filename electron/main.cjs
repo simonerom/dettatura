@@ -5,7 +5,7 @@ const fs   = require('fs')
 const isDev = process.env.NODE_ENV === 'development'
 let mainWin = null
 
-// ── Groq AI post-processing ───────────────────────────────────────────────────
+// ── Groq ──────────────────────────────────────────────────────────────────────
 let groqClient = null
 
 function getGroq() {
@@ -17,33 +17,7 @@ function getGroq() {
   return groqClient
 }
 
-async function cleanTranscript(text) {
-  const cfg = readConfig()
-  if (!cfg.aiCorrect && cfg.aiCorrect !== undefined) return text
-  const groq = getGroq()
-  if (!groq) return text // no key → return as-is
-  try {
-    const chat = await groq.chat.completions.create({
-      model: 'llama-3.1-8b-instant',
-      temperature: 0,
-      max_tokens: 256,
-      messages: [
-        {
-          role: 'system',
-          content: `You are a transcription corrector. Fix speech-to-text errors, grammar, punctuation and capitalization in the given text. Output ONLY the corrected text, nothing else. Do not add explanations, do not change the meaning or language.`,
-        },
-        { role: 'user', content: text },
-      ],
-    })
-    return chat.choices[0]?.message?.content?.trim() || text
-  } catch (err) {
-    console.error('[Groq]', err.message)
-    return text
-  }
-}
-
 // ── API key persistence ───────────────────────────────────────────────────────
-// Use app.getPath lazily so it works in both dev (Electron) and prod
 function getConfigPath() {
   return path.join(app.getPath('userData'), 'config.json')
 }
@@ -57,14 +31,13 @@ function writeConfig(data) {
   fs.writeFileSync(p, JSON.stringify(data, null, 2), 'utf-8')
 }
 
-// ── Deepgram streaming session ────────────────────────────────────────────────
+// ── Gladia streaming session ──────────────────────────────────────────────────
 let dgConnection = null
 
 async function startGladia(apiKey, language) {
   const https = require('https')
   const { WebSocket } = require('ws')
 
-  // Step 1: init session via REST
   const initBody = JSON.stringify({
     encoding: 'wav/pcm',
     sample_rate: 16000,
@@ -89,12 +62,8 @@ async function startGladia(apiKey, language) {
         if (res.statusCode !== 201 && res.statusCode !== 200) {
           return reject(new Error(`Gladia init failed: ${res.statusCode} ${body}`))
         }
-        try {
-          const json = JSON.parse(body)
-          resolve(json.url)
-        } catch {
-          reject(new Error('Invalid Gladia response: ' + body))
-        }
+        try { resolve(JSON.parse(body).url) }
+        catch { reject(new Error('Invalid Gladia response: ' + body)) }
       })
     })
     req.on('error', reject)
@@ -102,7 +71,6 @@ async function startGladia(apiKey, language) {
     req.end()
   })
 
-  // Step 2: connect to the WebSocket URL
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(wsUrl)
 
@@ -115,14 +83,10 @@ async function startGladia(apiKey, language) {
     ws.on('message', (raw) => {
       try {
         const data = JSON.parse(raw.toString())
-        console.log('[Gladia msg]', data.type, JSON.stringify(data).slice(0, 200))
         if (data.type !== 'transcript') return
-        const raw = (data?.data?.utterance?.text ?? '').trim()
-        if (!raw) return
-        // Run AI correction async — send result when ready
-        cleanTranscript(raw).then(text => {
-          mainWin?.webContents.send('deepgram:transcript', { text, isFinal: true })
-        })
+        const text = (data?.data?.utterance?.text ?? '').trim()
+        if (!text) return
+        mainWin?.webContents.send('deepgram:transcript', { text, isFinal: true })
       } catch {}
     })
 
@@ -189,17 +153,59 @@ app.on('window-all-closed', () => {
 ipcMain.handle('config:get', () => readConfig())
 ipcMain.handle('config:set', (_, data) => {
   writeConfig({ ...readConfig(), ...data })
-  if (data.groqKey) groqClient = null // reset cached client
+  if (data.groqKey) groqClient = null
   return true
+})
+
+// ── IPC: Groq test ────────────────────────────────────────────────────────────
+ipcMain.handle('groq:test', async (_, key) => {
+  if (!key) return { ok: false, error: 'No key provided' }
+  try {
+    const { Groq } = require('groq-sdk')
+    const client = new Groq({ apiKey: key })
+    await client.chat.completions.create({
+      model: 'llama-3.1-8b-instant',
+      max_tokens: 1,
+      messages: [{ role: 'user', content: 'hi' }],
+    })
+    return { ok: true }
+  } catch (err) {
+    return { ok: false, error: err.status === 401 ? 'Invalid API key' : err.message }
+  }
+})
+
+// ── IPC: Groq improve (manual, full text) ─────────────────────────────────────
+ipcMain.handle('groq:improve', async (_, text) => {
+  if (!text?.trim()) return { ok: false, error: 'No text' }
+  const groq = getGroq()
+  if (!groq) return { ok: false, error: 'No Groq key configured' }
+  try {
+    const chat = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      temperature: 0,
+      max_tokens: 4096,
+      messages: [
+        {
+          role: 'system',
+          content: `You are a transcription corrector. The input is raw speech-to-text output. Fix homophones, punctuation, capitalization, and remove duplicate words caused by recognition errors. Do NOT rephrase, summarize, add or remove content. Preserve the speaker's exact words and meaning. Output ONLY the corrected text.`,
+        },
+        { role: 'user', content: text },
+      ],
+    })
+    const corrected = chat.choices[0]?.message?.content?.trim()
+    if (!corrected) return { ok: false, error: 'Empty response' }
+    return { ok: true, text: corrected }
+  } catch (err) {
+    console.error('[Groq improve]', err.message)
+    if (err.status === 401) mainWin?.webContents.send('groq:error', 'invalid_key')
+    return { ok: false, error: err.message }
+  }
 })
 
 // ── IPC: Deepgram ─────────────────────────────────────────────────────────────
 ipcMain.handle('deepgram:start', async (_, { language }) => {
-  const configPath = getConfigPath()
   const cfg = readConfig()
   const key = cfg.deepgramKey
-  console.log('[deepgram:start] config path:', configPath)
-  console.log('[deepgram:start] key:', key ? key.slice(0, 8) + '…' : 'MISSING')
   if (!key) return { error: 'No API key saved. Click "⚙ API Key" to add one.' }
   try {
     if (dgConnection) {
